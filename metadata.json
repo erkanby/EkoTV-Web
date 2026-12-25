@@ -1,0 +1,6 @@
+{
+  "name": "EkoTV",
+  "description": "M3U/HLS yayın listelerini oynatan, Google hesabıyla cihazlar arası kaldığınız yerden devam eden IPTV oynatıcı.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

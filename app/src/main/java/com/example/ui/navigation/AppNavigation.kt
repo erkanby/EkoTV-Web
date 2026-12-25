@@ -1,0 +1,772 @@
+package com.example.ui.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.R
+import com.example.auth.signOut
+import com.example.data.IptvRepository
+import com.example.data.StreamContentType
+import com.example.data.XtreamCatalogCache
+import com.example.ui.components.rememberIsTelevision
+import com.example.ui.screens.AddPlaylistBottomSheet
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CatalogBrowseScreen
+import com.example.ui.screens.FavoritesScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MediaDetailSheet
+import com.example.ui.screens.PlayerScreen
+import com.example.ui.screens.PlaylistsScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.state.IptvViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+private enum class AppTab(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    HOME("home", R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
+    LIVE("live", R.string.nav_live, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv),
+    SERIES("series", R.string.nav_series, Icons.Rounded.Tv, Icons.Outlined.Tv),
+    MOVIES("movies", R.string.nav_movies, Icons.Rounded.Movie, Icons.Outlined.Movie),
+    FAVORITES("favorites", R.string.nav_favorites, Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
+}
+
+@Composable
+fun AppRoot() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    } else {
+        key(user.uid) {
+            AuthenticatedAppShell(
+                currentUserId = user.uid,
+                userDisplayName = user.displayName.orEmpty(),
+                userEmail = user.email.orEmpty(),
+                userPhotoUrl = user.photoUrl?.toString(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedAppShell(
+    currentUserId: String,
+    userDisplayName: String,
+    userEmail: String,
+    userPhotoUrl: String?,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val viewModel: IptvViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                val cache = XtreamCatalogCache(app)
+                IptvViewModel(IptvRepository(db = db, catalogCache = cache), currentUserId)
+            }
+        }
+    )
+
+    val playlistsState by viewModel.playlistsState.collectAsStateWithLifecycle()
+    val channelsState by viewModel.channelsState.collectAsStateWithLifecycle()
+    val xtreamCatalogs by viewModel.xtreamCatalogs.collectAsStateWithLifecycle()
+    val catalogLoadingIds by viewModel.catalogLoadingIds.collectAsStateWithLifecycle()
+    val catalogErrors by viewModel.catalogErrors.collectAsStateWithLifecycle()
+    val pendingJump by viewModel.pendingJump.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val preferences by viewModel.preferencesState.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val activePlayerChannel by viewModel.activePlayerChannel.collectAsStateWithLifecycle()
+    val isPlayerMinimized by viewModel.isPlayerMinimized.collectAsStateWithLifecycle()
+    val activeChannelEpgState by viewModel.activeChannelEpgState.collectAsStateWithLifecycle()
+    val activeCatchUp by viewModel.activeCatchUp.collectAsStateWithLifecycle()
+    val activeChannelSupportsTimeshift by viewModel.activeChannelSupportsTimeshift.collectAsStateWithLifecycle()
+    val activeCategoryChannels by viewModel.activeCategoryChannels.collectAsStateWithLifecycle()
+    val selectedDetailItem by viewModel.selectedDetailItem.collectAsStateWithLifecycle()
+    val seriesDetailState by viewModel.seriesDetailState.collectAsStateWithLifecycle()
+    val vodDetailInfo by viewModel.vodDetailInfo.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    var showPlaylists by rememberSaveable { mutableStateOf(false) }
+    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showAddSheet by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.toastMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val liveStreamUrls = remember(xtreamCatalogs) {
+        if (xtreamCatalogs.size == 1) {
+            xtreamCatalogs.values.first().liveStreamUrlSet
+        } else {
+            buildSet {
+                xtreamCatalogs.values.forEach { addAll(it.liveStreamUrlSet) }
+            }
+        }
+    }
+
+    val liveArchiveDays = remember(xtreamCatalogs) {
+        if (xtreamCatalogs.size == 1) {
+            xtreamCatalogs.values.first().liveArchiveDurationMap
+        } else {
+            buildMap {
+                xtreamCatalogs.values.forEach { putAll(it.liveArchiveDurationMap) }
+            }
+        }
+    }
+
+    val isTv = rememberIsTelevision()
+    val playerChannel = activePlayerChannel
+    var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean) -> Unit)?>(null) }
+
+    LaunchedEffect(playerChannel == null) {
+        if (playerChannel == null) {
+            dockedMiniPlayer = null
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isCompactLandscape = !isTv && maxWidth >= 560.dp && maxHeight < 500.dp
+            val useRail = isTv || maxWidth >= 600.dp || isCompactLandscape
+
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                floatingActionButton = {
+                    if ((!useRail || isCompactLandscape) && !showProfile && showPlaylists) {
+                        FloatingActionButton(
+                            onClick = { showAddSheet = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.testTag("fab_add_playlist"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.add_playlist),
+                            )
+                        }
+                    }
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(WindowInsets.navigationBars)
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppTab.entries.forEach { tab ->
+                                    val selected = !showProfile && !showPlaylists && currentTab == tab
+                                    val fgColor = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 52.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = ripple(bounded = true),
+                                                onClick = {
+                                                    showProfile = false
+                                                    showPlaylists = false
+                                                    currentTab = tab
+                                                },
+                                            )
+                                            .testTag("nav_${tab.route}"),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(42.dp)
+                                                .height(26.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                                    else Color.Transparent
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = stringResource(tab.labelRes),
+                                                tint = fgColor,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                lineHeight = 12.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                            color = fgColor,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    if (useRail) {
+                        if (isCompactLandscape) {
+                            CompactPhoneNavigationRail(
+                                currentTab = currentTab,
+                                showProfile = showProfile,
+                                showPlaylists = showPlaylists,
+                                onSelectTab = { tab ->
+                                    showProfile = false
+                                    showPlaylists = false
+                                    currentTab = tab
+                                },
+                            )
+                            VerticalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                thickness = 1.dp,
+                            )
+                        } else {
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                header = {
+                                    FloatingActionButton(
+                                        onClick = { showAddSheet = true },
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .padding(top = 12.dp)
+                                            .testTag("rail_add_playlist"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = stringResource(R.string.add_playlist),
+                                        )
+                                    }
+                                },
+                            ) {
+                                Spacer(Modifier.weight(1f))
+                                AppTab.entries.forEach { tab ->
+                                    val selected = !showProfile && !showPlaylists && currentTab == tab
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = {
+                                            showProfile = false
+                                            showPlaylists = false
+                                            currentTab = tab
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = stringResource(tab.labelRes),
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = stringResource(tab.labelRes),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        ),
+                                        modifier = Modifier.testTag("rail_${tab.route}"),
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .padding(
+                                horizontal = if (isTv) 16.dp else 0.dp,
+                                vertical = if (isTv) 10.dp else 0.dp,
+                            ),
+                    ) {
+                        val inlineMiniPlayer = dockedMiniPlayer
+                        if (playerChannel != null && isPlayerMinimized && inlineMiniPlayer != null) {
+                            inlineMiniPlayer(isCompactLandscape)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        ) {
+                            val activeKey = when {
+                                showProfile -> "PROFILE"
+                                showPlaylists -> "PLAYLISTS"
+                                else -> currentTab.name
+                            }
+                            when (activeKey) {
+                                "PROFILE" -> ProfileScreen(
+                                    displayName = userDisplayName,
+                                    email = userEmail,
+                                    photoUrl = userPhotoUrl,
+                                    playlistsState = playlistsState,
+                                    channelsState = channelsState,
+                                    totalCatalogCount = xtreamCatalogs.values.sumOf { it.items.size },
+                                    syncState = syncState,
+                                    preferences = preferences,
+                                    onUpdatePreferences = viewModel::updatePreferences,
+                                    onSignOut = {
+                                        signOut(credentialManager = credentialManager, scope = scope)
+                                    },
+                                    onBack = { showProfile = false },
+                                )
+
+                                "PLAYLISTS" -> PlaylistsScreen(
+                                    playlistsState = playlistsState,
+                                    channelsState = channelsState,
+                                    xtreamCatalogs = xtreamCatalogs,
+                                    catalogLoadingIds = catalogLoadingIds,
+                                    catalogErrors = catalogErrors,
+                                    pendingJump = pendingJump,
+                                    onConsumeJump = viewModel::consumePendingJump,
+                                    isBusy = isBusy,
+                                    onPlayChannel = viewModel::onItemSelected,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onRefreshPlaylist = viewModel::refreshPlaylist,
+                                    onDeletePlaylist = viewModel::deletePlaylist,
+                                    onOpenAddSheet = { showAddSheet = true },
+                                    onLoadDemoStreams = viewModel::loadDemoStreams,
+                                    userDisplayName = userDisplayName,
+                                    userPhotoUrl = userPhotoUrl,
+                                    onOpenProfile = {
+                                        showPlaylists = false
+                                        showProfile = true
+                                    },
+                                    onBack = { showPlaylists = false },
+                                    initialScrollState = viewModel.getPlaylistScrollState(),
+                                    onUpdateScrollState = viewModel::updatePlaylistScrollState,
+                                )
+
+                                AppTab.HOME.name -> HomeScreen(
+                                    channelsState = channelsState,
+                                    liveStreamUrls = liveStreamUrls,
+                                    liveArchiveDays = liveArchiveDays,
+                                    isCatalogSyncing = catalogLoadingIds.isNotEmpty(),
+                                    syncState = syncState,
+                                    userDisplayName = userDisplayName,
+                                    userPhotoUrl = userPhotoUrl,
+                                    isBusy = isBusy,
+                                    onSelectChannel = viewModel::onItemSelected,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onOpenAddPlaylist = { showAddSheet = true },
+                                    onOpenPlaylists = {
+                                        showProfile = false
+                                        showPlaylists = true
+                                    },
+                                    onLoadDemoStreams = viewModel::loadDemoStreams,
+                                    onOpenProfile = {
+                                        showPlaylists = false
+                                        showProfile = true
+                                    },
+                                    onRemoveRecent = viewModel::removeFromRecentlyWatched,
+                                )
+
+                                AppTab.LIVE.name -> CatalogBrowseScreen(
+                                    contentType = StreamContentType.LIVE,
+                                    playlistsState = playlistsState,
+                                    channelsState = channelsState,
+                                    xtreamCatalogs = xtreamCatalogs,
+                                    catalogLoadingIds = catalogLoadingIds,
+                                    catalogErrors = catalogErrors,
+                                    syncState = syncState,
+                                    userDisplayName = userDisplayName,
+                                    userPhotoUrl = userPhotoUrl,
+                                    isBusy = isBusy,
+                                    onSelectChannel = viewModel::onItemSelected,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onRefreshXtream = viewModel::refreshPlaylist,
+                                    onOpenAddPlaylist = { showAddSheet = true },
+                                    onOpenPlaylists = {
+                                        showProfile = false
+                                        showPlaylists = true
+                                    },
+                                    onLoadDemoStreams = viewModel::loadDemoStreams,
+                                    onOpenProfile = {
+                                        showPlaylists = false
+                                        showProfile = true
+                                    },
+                                    initialScrollState = viewModel.getBrowseScrollState(StreamContentType.LIVE),
+                                    onUpdateScrollState = { fn -> viewModel.updateBrowseScrollState(StreamContentType.LIVE, fn) },
+                                )
+
+                                AppTab.SERIES.name -> CatalogBrowseScreen(
+                                    contentType = StreamContentType.SERIES,
+                                    playlistsState = playlistsState,
+                                    channelsState = channelsState,
+                                    xtreamCatalogs = xtreamCatalogs,
+                                    catalogLoadingIds = catalogLoadingIds,
+                                    catalogErrors = catalogErrors,
+                                    syncState = syncState,
+                                    userDisplayName = userDisplayName,
+                                    userPhotoUrl = userPhotoUrl,
+                                    isBusy = isBusy,
+                                    onSelectChannel = viewModel::onItemSelected,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onRefreshXtream = viewModel::refreshPlaylist,
+                                    onOpenAddPlaylist = { showAddSheet = true },
+                                    onOpenPlaylists = {
+                                        showProfile = false
+                                        showPlaylists = true
+                                    },
+                                    onLoadDemoStreams = viewModel::loadDemoStreams,
+                                    onOpenProfile = {
+                                        showPlaylists = false
+                                        showProfile = true
+                                    },
+                                    initialScrollState = viewModel.getBrowseScrollState(StreamContentType.SERIES),
+                                    onUpdateScrollState = { fn -> viewModel.updateBrowseScrollState(StreamContentType.SERIES, fn) },
+                                )
+
+                                AppTab.MOVIES.name -> CatalogBrowseScreen(
+                                    contentType = StreamContentType.VOD,
+                                    playlistsState = playlistsState,
+                                    channelsState = channelsState,
+                                    xtreamCatalogs = xtreamCatalogs,
+                                    catalogLoadingIds = catalogLoadingIds,
+                                    catalogErrors = catalogErrors,
+                                    syncState = syncState,
+                                    userDisplayName = userDisplayName,
+                                    userPhotoUrl = userPhotoUrl,
+                                    isBusy = isBusy,
+                                    onSelectChannel = viewModel::onItemSelected,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onRefreshXtream = viewModel::refreshPlaylist,
+                                    onOpenAddPlaylist = { showAddSheet = true },
+                                    onOpenPlaylists = {
+                                        showProfile = false
+                                        showPlaylists = true
+                                    },
+                                    onLoadDemoStreams = viewModel::loadDemoStreams,
+                                    onOpenProfile = {
+                                        showPlaylists = false
+                                        showProfile = true
+                                    },
+                                    initialScrollState = viewModel.getBrowseScrollState(StreamContentType.VOD),
+                                    onUpdateScrollState = { fn -> viewModel.updateBrowseScrollState(StreamContentType.VOD, fn) },
+                                )
+
+                                AppTab.FAVORITES.name -> FavoritesScreen(
+                                    channelsState = channelsState,
+                                    liveStreamUrls = liveStreamUrls,
+                                    liveArchiveDays = liveArchiveDays,
+                                    onPlayChannel = viewModel::onItemSelected,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onClearProgress = viewModel::clearChannelProgress,
+                                    userDisplayName = userDisplayName,
+                                    userPhotoUrl = userPhotoUrl,
+                                    onOpenPlaylists = {
+                                        showProfile = false
+                                        showPlaylists = true
+                                    },
+                                    onOpenProfile = {
+                                        showPlaylists = false
+                                        showProfile = true
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (playerChannel != null) {
+            PlayerScreen(
+                channel = playerChannel,
+                autoResume = preferences.autoResume,
+                seekStepSeconds = preferences.seekStepSeconds,
+                onSaveProgress = { ch, pos, dur, vod, onSaved ->
+                    viewModel.savePlaybackProgress(ch, pos, dur, vod, onSaved)
+                },
+                onToggleFavorite = viewModel::toggleFavorite,
+                onPreviousChannel = { viewModel.playAdjacentChannel(-1) },
+                onNextChannel = { viewModel.playAdjacentChannel(1) },
+                onPlaybackEnded = viewModel::onPlaybackEnded,
+                onClose = viewModel::closePlayer,
+                isMinimized = isPlayerMinimized,
+                onMinimize = viewModel::minimizePlayer,
+                onExpand = viewModel::expandPlayer,
+                epgState = activeChannelEpgState,
+                activeCatchUp = activeCatchUp,
+                onPlayCatchUp = viewModel::playCatchUpProgram,
+                onReturnToLive = viewModel::returnToLiveStream,
+                onRefreshEpg = viewModel::refreshActiveChannelEpg,
+                supportsLiveTimeshift = activeChannelSupportsTimeshift,
+                onSeekLiveTimeshift = viewModel::seekLiveTimeshift,
+                categoryChannels = activeCategoryChannels,
+                onSelectChannel = viewModel::selectChannelFromPlayer,
+                onDockedMiniPlayerChanged = { dockedMiniPlayer = it },
+            )
+        }
+    }
+
+    if (showAddSheet) {
+        AddPlaylistBottomSheet(
+            isBusy = isBusy,
+            onDismiss = { showAddSheet = false },
+            onImportXtream = { name, serverUrl, username, password, includeLive, includeVod, includeSeries ->
+                viewModel.importXtream(
+                    name = name,
+                    serverUrl = serverUrl,
+                    username = username,
+                    password = password,
+                    includeLive = includeLive,
+                    includeVod = includeVod,
+                    includeSeries = includeSeries,
+                ) { success ->
+                    if (success) showAddSheet = false
+                }
+            },
+            onImportUrl = { name, url ->
+                viewModel.importFromUrl(name, url) { success ->
+                    if (success) showAddSheet = false
+                }
+            },
+            onImportText = { name, rawText ->
+                viewModel.importFromText(name, rawText) { success ->
+                    if (success) showAddSheet = false
+                }
+            },
+            onAddSingleStream = { title, group, url, type ->
+                viewModel.addSingleStream(title, group, url, type) { success ->
+                    if (success) showAddSheet = false
+                }
+            },
+            onLoadDemo = {
+                viewModel.loadDemoStreams()
+                showAddSheet = false
+            },
+        )
+    }
+
+    val detailItem = selectedDetailItem
+    if (detailItem != null) {
+        MediaDetailSheet(
+            item = detailItem,
+            seriesDetailState = seriesDetailState,
+            vodDetailInfo = vodDetailInfo,
+            onDismiss = viewModel::closeMediaDetail,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onPlayVod = { ch, restart -> viewModel.openPlayer(ch, forceFromStart = restart) },
+            onPlayEpisode = viewModel::playEpisode,
+        )
+    }
+}
+
+@Composable
+private fun CompactPhoneNavigationRail(
+    currentTab: AppTab,
+    showProfile: Boolean,
+    showPlaylists: Boolean,
+    onSelectTab: (AppTab) -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .width(64.dp)
+            .fillMaxHeight(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        ) {
+            AppTab.entries.forEach { tab ->
+                val selected = !showProfile && !showPlaylists && currentTab == tab
+                val fgColor = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = true),
+                            onClick = { onSelectTab(tab) },
+                        )
+                        .padding(vertical = 4.dp)
+                        .testTag("rail_${tab.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else Color.Transparent
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = stringResource(tab.labelRes),
+                            tint = fgColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = fgColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}

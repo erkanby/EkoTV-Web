@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "Playlist": {
+      "title": "Playlist",
+      "description": "User-imported M3U or Xtream Codes IPTV playlist metadata synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Display name of the playlist (1-80 chars)" },
+        "sourceUrl": { "type": "string", "description": "Optional source M3U URL (0-2000 chars)" },
+        "sourceType": { "type": "string", "enum": ["M3U", "XTREAM", "MANUAL"], "description": "Origin type of playlist" },
+        "xtreamServer": { "type": "string", "description": "Optional Xtream server base URL (0-500 chars)" },
+        "xtreamUsername": { "type": "string", "description": "Optional Xtream username (0-120 chars)" },
+        "xtreamPassword": { "type": "string", "description": "Optional Xtream password scoped strictly to owner (0-120 chars)" },
+        "channelCount": { "type": "integer", "description": "Number of synced channels/titles in playlist" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "name", "sourceUrl", "channelCount", "createdAt", "updatedAt"]
+    },
+    "ChannelItem": {
+      "title": "ChannelItem",
+      "description": "Individual IPTV live channel, VOD movie, or series with cover art, IMDb rating, favorite flag, and resume position.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "playlistId": { "type": "string", "description": "Owning playlist document ID" },
+        "title": { "type": "string", "description": "Channel, movie, or series display title (1-160 chars)" },
+        "groupName": { "type": "string", "description": "Category/group name (1-80 chars)" },
+        "streamUrl": { "type": "string", "description": "Playback HTTP/HTTPS stream URL (or server placeholder for series)" },
+        "logoUrl": { "type": "string", "description": "Optional cover poster or channel logo URL (0-2000 chars)" },
+        "contentType": { "type": "string", "enum": ["LIVE", "VOD", "SERIES"], "description": "Stream kind" },
+        "rating": { "type": "string", "description": "Optional IMDb/TMDb rating string (0-16 chars)" },
+        "releaseYear": { "type": "string", "description": "Optional release year (0-12 chars)" },
+        "plot": { "type": "string", "description": "Optional short description/synopsis (0-600 chars)" },
+        "externalId": { "type": "string", "description": "Optional Xtream stream_id or series_id (0-40 chars)" },
+        "favorite": { "type": "boolean", "description": "Whether item is bookmarked as favorite" },
+        "positionMs": { "type": "integer", "description": "Last saved playback position in milliseconds" },
+        "durationMs": { "type": "integer", "description": "Total stream duration in milliseconds (0 for live)" },
+        "lastDeviceName": { "type": "string", "description": "Device label where item was last played" },
+        "lastPlayedAt": { "type": "string", "format": "date-time", "description": "Optional server timestamp of last playback" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "playlistId", "title", "groupName", "streamUrl", "logoUrl", "contentType", "favorite", "positionMs", "durationMs", "lastDeviceName", "createdAt", "updatedAt"]
+    },
+    "PlaybackSyncState": {
+      "title": "PlaybackSyncState",
+      "description": "Latest active stream snapshot for instant cross-device resume.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "channelId": { "type": "string", "description": "Channel document ID to resume" },
+        "playlistId": { "type": "string", "description": "Owning playlist document ID" },
+        "channelTitle": { "type": "string", "description": "Display title of last watched item" },
+        "groupName": { "type": "string", "description": "Category/group label" },
+        "streamUrl": { "type": "string", "description": "Stream playback URL" },
+        "logoUrl": { "type": "string", "description": "Optional cover/poster URL" },
+        "contentType": { "type": "string", "enum": ["LIVE", "VOD", "SERIES"], "description": "Stream kind" },
+        "rating": { "type": "string", "description": "Optional IMDb rating string" },
+        "releaseYear": { "type": "string", "description": "Optional release year" },
+        "positionMs": { "type": "integer", "description": "Resume position in milliseconds" },
+        "durationMs": { "type": "integer", "description": "Total duration in milliseconds" },
+        "deviceName": { "type": "string", "description": "Human-readable name of the device that synced last" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last sync server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "channelId", "playlistId", "channelTitle", "groupName", "streamUrl", "logoUrl", "contentType", "positionMs", "durationMs", "deviceName", "createdAt", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "User playback and cross-device resume settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "autoResume": { "type": "boolean", "description": "Automatically seek to synced cloud position on open" },
+        "seekStepSeconds": { "type": "integer", "description": "Forward/backward seek step in seconds (5, 10, 15, 30)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "autoResume", "seekStepSeconds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "Per-user IPTV playlist metadata synced across devices."
+    },
+    "/users/{userId}/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/ChannelItem" },
+      "description": "Per-user channel/movie/series catalog with cover art, IMDb ratings, favorites, and resume position."
+    },
+    "/users/{userId}/syncState/{stateId}": {
+      "schema": { "$ref": "#/entities/PlaybackSyncState" },
+      "description": "Per-user active playback snapshot for instant Continue Watching across devices (doc id: current)."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Per-user playback settings synchronized across devices (doc id: settings)."
+    }
+  }
+}

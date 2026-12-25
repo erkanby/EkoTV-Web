@@ -1,0 +1,190 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidContentType(value) {
+      return value is string && value in ['LIVE', 'VOD', 'SERIES'];
+    }
+
+    function isValidUrl(url, maxLen, allowEmpty) {
+      return url is string &&
+             url.size() <= maxLen &&
+             (allowEmpty && url.size() == 0 || url.matches('^https?://.+'));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidPlaylist(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             isValidUrl(data.sourceUrl, 2000, true) &&
+             (!('sourceType' in data) || (data.sourceType is string && data.sourceType in ['M3U', 'XTREAM', 'MANUAL'])) &&
+             (!('xtreamServer' in data) || isValidUrl(data.xtreamServer, 500, true)) &&
+             (!('xtreamUsername' in data) || (data.xtreamUsername is string && data.xtreamUsername.size() <= 120)) &&
+             (!('xtreamPassword' in data) || (data.xtreamPassword is string && data.xtreamPassword.size() <= 120)) &&
+             data.channelCount is int && data.channelCount >= 0 && data.channelCount <= 50000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChannel(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.playlistId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 80 &&
+             isValidUrl(data.streamUrl, 2000, false) &&
+             isValidUrl(data.logoUrl, 2000, true) &&
+             isValidContentType(data.contentType) &&
+             (!('rating' in data) || (data.rating is string && data.rating.size() <= 16)) &&
+             (!('releaseYear' in data) || (data.releaseYear is string && data.releaseYear.size() <= 12)) &&
+             (!('plot' in data) || (data.plot is string && data.plot.size() <= 600)) &&
+             (!('externalId' in data) || (data.externalId is string && data.externalId.size() <= 40)) &&
+             data.favorite is bool &&
+             data.positionMs is int && data.positionMs >= 0 && data.positionMs <= 864000000 &&
+             data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 864000000 &&
+             data.lastDeviceName is string && data.lastDeviceName.size() <= 100 &&
+             (!('lastPlayedAt' in data) || isValidTimestamp(data.lastPlayedAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSyncState(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.channelId) &&
+             isValidId(data.playlistId) &&
+             data.channelTitle is string && data.channelTitle.size() >= 1 && data.channelTitle.size() <= 160 &&
+             data.groupName is string && data.groupName.size() <= 80 &&
+             isValidUrl(data.streamUrl, 2000, false) &&
+             isValidUrl(data.logoUrl, 2000, true) &&
+             isValidContentType(data.contentType) &&
+             (!('rating' in data) || (data.rating is string && data.rating.size() <= 16)) &&
+             (!('releaseYear' in data) || (data.releaseYear is string && data.releaseYear.size() <= 12)) &&
+             data.positionMs is int && data.positionMs >= 0 && data.positionMs <= 864000000 &&
+             data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 864000000 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 100 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.userId == userId &&
+             data.autoResume is bool &&
+             data.seekStepSeconds is int && data.seekStepSeconds in [5, 10, 15, 30] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- User-Scoped Subcollections ---
+    match /users/{userId}/playlists/{playlistId} {
+      allow get: if isOwner(userId) && isValidId(playlistId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(playlistId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'sourceUrl', 'channelCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'sourceUrl', 'sourceType', 'xtreamServer', 'xtreamUsername', 'xtreamPassword', 'channelCount', 'createdAt', 'updatedAt']) &&
+                       isValidPlaylist(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(playlistId) &&
+                       isValidPlaylist(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sourceUrl', 'sourceType', 'xtreamServer', 'xtreamUsername', 'xtreamPassword', 'channelCount', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(playlistId);
+    }
+
+    match /users/{userId}/channels/{channelId} {
+      allow get: if isOwner(userId) && isValidId(channelId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(channelId) &&
+                       incoming().keys().hasAll(['userId', 'playlistId', 'title', 'groupName', 'streamUrl', 'logoUrl', 'contentType', 'favorite', 'positionMs', 'durationMs', 'lastDeviceName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'playlistId', 'title', 'groupName', 'streamUrl', 'logoUrl', 'contentType', 'rating', 'releaseYear', 'plot', 'externalId', 'favorite', 'positionMs', 'durationMs', 'lastDeviceName', 'lastPlayedAt', 'createdAt', 'updatedAt']) &&
+                       isValidChannel(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(channelId) &&
+                       isValidChannel(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['favorite', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['positionMs', 'durationMs', 'lastDeviceName', 'lastPlayedAt', 'contentType', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['positionMs', 'durationMs', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'groupName', 'logoUrl', 'contentType', 'playlistId', 'rating', 'releaseYear', 'plot', 'externalId', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(channelId);
+    }
+
+    match /users/{userId}/syncState/{stateId} {
+      allow get: if isOwner(userId) && isValidId(stateId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       stateId == 'current' &&
+                       incoming().keys().hasAll(['userId', 'channelId', 'playlistId', 'channelTitle', 'groupName', 'streamUrl', 'logoUrl', 'contentType', 'positionMs', 'durationMs', 'deviceName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'channelId', 'playlistId', 'channelTitle', 'groupName', 'streamUrl', 'logoUrl', 'contentType', 'rating', 'releaseYear', 'positionMs', 'durationMs', 'deviceName', 'createdAt', 'updatedAt']) &&
+                       isValidSyncState(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       stateId == 'current' &&
+                       isValidSyncState(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['channelId', 'playlistId', 'channelTitle', 'groupName', 'streamUrl', 'logoUrl', 'contentType', 'rating', 'releaseYear', 'positionMs', 'durationMs', 'deviceName', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && stateId == 'current';
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isOwner(userId) && isValidId(prefId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       prefId == 'settings' &&
+                       incoming().keys().hasAll(['userId', 'autoResume', 'seekStepSeconds', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'autoResume', 'seekStepSeconds', 'createdAt', 'updatedAt']) &&
+                       isValidPreferences(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       prefId == 'settings' &&
+                       isValidPreferences(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['autoResume', 'seekStepSeconds', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && prefId == 'settings';
+    }
+  }
+}
