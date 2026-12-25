@@ -3,8 +3,13 @@ package com.example.ui.screens
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.TrafficStats
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -101,12 +106,18 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -160,6 +171,7 @@ fun PlayerScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isTv = rememberIsTelevision()
     val playerFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester = remember { FocusRequester() }
 
     val isLiveChannel = channel.parsedType == StreamContentType.LIVE
     var isFullscreenRequested by rememberSaveable { mutableStateOf(false) }
@@ -175,6 +187,7 @@ fun PlayerScreen(
     } ?: channel.streamUrl
 
     val currentChannel by rememberUpdatedState(channel)
+    val currentEpgState by rememberUpdatedState(epgState)
     val currentActiveCatchUp by rememberUpdatedState(activeCatchUp)
     val currentActivePlaybackUrl by rememberUpdatedState(activePlaybackUrl)
     val currentUseCatchUpFallback by rememberUpdatedState(useCatchUpFallbackUrl)
@@ -312,11 +325,24 @@ fun PlayerScreen(
         }
     }
 
-    val trackSelector = remember(context) {
+    val trackSelector = remember(context, audioManager) {
+        val wirelessAudio = isWirelessAudioOutputActive(audioManager)
         DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
                     .setTunnelingEnabled(false)
+                    .setAudioOffloadPreferences(
+                        TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(
+                                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                            )
+                            .build()
+                    )
+                    .apply {
+                        if (wirelessAudio) {
+                            setMaxAudioChannelCount(2)
+                        }
+                    }
                     .setPreferredAudioLanguages("tr", "tur")
                     .setPreferredTextLanguages("tr", "tur")
             )
@@ -327,10 +353,47 @@ fun PlayerScreen(
         DefaultBandwidthMeter.Builder(context).build()
     }
 
-    val exoPlayer = remember(context, trackSelector, bandwidthMeter) {
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+    val exoPlayer = remember(context, trackSelector, bandwidthMeter, audioManager) {
+        // Larger PCM AudioTrack buffer (600ms-1200ms) + 16-bit stereo PCM over Bluetooth A2DP
+        // prevents wireless headphone underruns and 2-3s audio dropouts on Android TV/phones.
+        val audioBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+            .setMinPcmBufferDurationUs(600_000)
+            .setMaxPcmBufferDurationUs(1_200_000)
+            .setPcmBufferMultiplicationFactor(4)
+            .build()
+
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink {
+                val builder = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioTrackBufferSizeProvider(audioBufferSizeProvider)
+                if (isWirelessAudioOutputActive(audioManager)) {
+                    // Force clean 2-channel 16-bit PCM for Bluetooth headphones (no surround/AC3 passthrough)
+                    builder.setAudioCapabilities(
+                        AudioCapabilities(intArrayOf(C.ENCODING_PCM_16BIT), 2)
+                    )
+                }
+                return builder.build()
+            }
+        }
+            // Prefer native platform MediaCodec for standard AAC/MP3 (stable Bluetooth A2DP clock sync),
+            // while automatically falling back to Jellyfin FFmpeg for AC3/E-AC3/DTS/TrueHD/MP2.
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000,
+                50_000,
+                1_500,
+                3_000,
+            )
+            .build()
 
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("IPTVSmartersPlayer")
@@ -346,6 +409,7 @@ fun PlayerScreen(
 
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
             .setBandwidthMeter(bandwidthMeter)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .setAudioAttributes(audioAttributes, true)
@@ -355,6 +419,29 @@ fun PlayerScreen(
                 volume = 1f
                 playWhenReady = true
             }
+    }
+
+    // Dynamically enforce 2-channel stereo downmix whenever Bluetooth headphones connect mid-playback
+    DisposableEffect(audioManager, trackSelector) {
+        fun syncChannelCap() {
+            val wireless = isWirelessAudioOutputActive(audioManager)
+            trackSelector.setParameters(
+                trackSelector.buildUponParameters()
+                    .setMaxAudioChannelCount(if (wireless) 2 else Int.MAX_VALUE)
+            )
+        }
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                syncChannelCap()
+            }
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                syncChannelCap()
+            }
+        }
+        audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        onDispose {
+            audioManager.unregisterAudioDeviceCallback(callback)
+        }
     }
 
     fun refreshTracksList(tracks: Tracks) {
@@ -824,6 +911,7 @@ fun PlayerScreen(
             showChannelDrawer -> showChannelDrawer = false
             showEpgDrawer -> showEpgDrawer = false
             controlsLocked -> showLockedPill = true
+            showControls && isTv -> showControls = false
             isFullscreenRequested && isLiveChannel && !isLandscape -> isFullscreenRequested = false
             else -> minimizePlayerAction()
         }
@@ -905,12 +993,20 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(isMinimized) {
-        if (!isMinimized) {
+    LaunchedEffect(isMinimized, showControls, showEpgDrawer, showChannelDrawer, showTrackDialog) {
+        if (isMinimized || showEpgDrawer || showChannelDrawer || showTrackDialog) return@LaunchedEffect
+        if (showControls) {
+            delay(60L)
+            try {
+                playPauseFocusRequester.requestFocus()
+            } catch (_: Exception) {
+                // Ignore if play/pause button isn't attached yet
+            }
+        } else {
             try {
                 playerFocusRequester.requestFocus()
             } catch (_: Exception) {
-                // Ignore if view isn't attached yet
+                // Ignore if player container isn't attached yet
             }
         }
     }
@@ -931,6 +1027,7 @@ fun PlayerScreen(
                 DockedInlineMiniPlayer(
                     exoPlayer = exoPlayer,
                     channel = currentChannel,
+                    epgState = currentEpgState,
                     activeCatchUp = currentActiveCatchUp,
                     isBuffering = isBuffering && errorText == null,
                     hasError = errorText != null,
@@ -983,79 +1080,103 @@ fun PlayerScreen(
                 })
                     .background(Color.Black)
                     .focusRequester(playerFocusRequester)
-                    .focusable()
+                    .focusable(enabled = !showControls && !showEpgDrawer && !showChannelDrawer && !showTrackDialog)
                     .onPreviewKeyEvent { composeKeyEvent ->
-                        if (showTrackDialog) return@onPreviewKeyEvent false
-                        if (composeKeyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (composeKeyEvent.nativeKeyEvent.keyCode) {
-                            KeyEvent.KEYCODE_DPAD_CENTER,
-                            KeyEvent.KEYCODE_ENTER,
-                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                            KeyEvent.KEYCODE_SPACE -> {
+                        // Never steal D-pad/key events when drawers or dialogs are open
+                        if (showTrackDialog || showEpgDrawer || showChannelDrawer) {
+                            return@onPreviewKeyEvent false
+                        }
+                        if (composeKeyEvent.type != KeyEventType.KeyDown) {
+                            return@onPreviewKeyEvent false
+                        }
+                        val keyCode = composeKeyEvent.nativeKeyEvent.keyCode
+
+                        // Dedicated hardware remote media/channel keys always work
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                                 showControls = true
+                                interactionTick++
                                 if (exoPlayer.isPlaying) {
                                     exoPlayer.pause()
                                     triggerSave()
                                 } else {
                                     exoPlayer.play()
                                 }
-                                true
+                                return@onPreviewKeyEvent true
                             }
                             KeyEvent.KEYCODE_MEDIA_PLAY -> {
                                 showControls = true
+                                interactionTick++
                                 exoPlayer.play()
-                                true
+                                return@onPreviewKeyEvent true
                             }
                             KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                                 showControls = true
+                                interactionTick++
                                 exoPlayer.pause()
                                 triggerSave()
-                                true
+                                return@onPreviewKeyEvent true
                             }
-                            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                showControls = true
-                                if (canSeekTransport) {
-                                    performStepSeek(forward = false)
-                                } else {
-                                    triggerSave()
-                                    onPreviousChannel()
-                                }
-                                true
-                            }
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                showControls = true
-                                if (canSeekTransport) {
-                                    performStepSeek(forward = true)
-                                } else {
-                                    triggerSave()
-                                    onNextChannel()
-                                }
-                                true
-                            }
-                            KeyEvent.KEYCODE_DPAD_UP,
                             KeyEvent.KEYCODE_CHANNEL_UP,
                             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                                 showControls = true
+                                interactionTick++
                                 triggerSave()
                                 onPreviousChannel()
-                                true
+                                return@onPreviewKeyEvent true
                             }
-                            KeyEvent.KEYCODE_DPAD_DOWN,
                             KeyEvent.KEYCODE_CHANNEL_DOWN,
                             KeyEvent.KEYCODE_MEDIA_NEXT -> {
                                 showControls = true
+                                interactionTick++
                                 triggerSave()
                                 onNextChannel()
-                                true
+                                return@onPreviewKeyEvent true
                             }
                             KeyEvent.KEYCODE_CAPTIONS -> {
                                 showControls = true
+                                interactionTick++
                                 showTrackDialog = true
-                                true
+                                return@onPreviewKeyEvent true
                             }
                             KeyEvent.KEYCODE_MENU,
                             KeyEvent.KEYCODE_INFO -> {
                                 showControls = !showControls
+                                interactionTick++
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+
+                        // When controls are visible, let Compose handle D-pad navigation & OK selection freely!
+                        if (showControls) {
+                            if (keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                                keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                                keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                keyCode == KeyEvent.KEYCODE_ENTER
+                            ) {
+                                interactionTick++
+                            }
+                            return@onPreviewKeyEvent false
+                        }
+
+                        // Controls are hidden: any D-pad direction or OK reveals the controls cleanly
+                        // so the user can immediately navigate left/right/up/down across all player buttons.
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_CENTER,
+                            KeyEvent.KEYCODE_ENTER,
+                            KeyEvent.KEYCODE_SPACE,
+                            KeyEvent.KEYCODE_DPAD_LEFT,
+                            KeyEvent.KEYCODE_DPAD_RIGHT,
+                            KeyEvent.KEYCODE_DPAD_UP,
+                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                if (controlsLocked) {
+                                    showLockedPill = true
+                                } else {
+                                    showControls = true
+                                    interactionTick++
+                                }
                                 true
                             }
                             else -> false
@@ -1470,6 +1591,7 @@ fun PlayerScreen(
                                 isPlaying = isPlaying,
                                 isBuffering = isBuffering && errorText == null,
                                 compact = showDockedEpgLayout,
+                                buttonFocusRequester = playPauseFocusRequester,
                                 onClick = {
                                     interactionTick++
                                     if (exoPlayer.isPlaying) {
@@ -1701,5 +1823,24 @@ fun PlayerScreen(
             onSelectSubtitle = ::selectSubtitleTrack,
             onDismiss = { showTrackDialog = false },
         )
+    }
+}
+
+private fun isWirelessAudioOutputActive(audioManager: AudioManager): Boolean {
+    val outputs = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    } catch (_: Exception) {
+        return false
+    }
+    return outputs.any { dev ->
+        when (dev.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+            else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        dev.type == AudioDeviceInfo.TYPE_BLE_BROADCAST))
+        }
     }
 }

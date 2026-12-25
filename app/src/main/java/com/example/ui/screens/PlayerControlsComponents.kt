@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +91,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -405,6 +408,7 @@ internal fun HeroPlayPauseButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    buttonFocusRequester: FocusRequester? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -435,6 +439,7 @@ internal fun HeroPlayPauseButton(
         Box(
             modifier = Modifier
                 .size(innerSize)
+                .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(
@@ -828,6 +833,7 @@ internal fun PlayerBottomDock(
 
                         if (isCatchUpActive && onReturnToLive != null) {
                             val returnInteraction = remember { MutableInteractionSource() }
+                            val returnFocused by returnInteraction.collectIsFocusedAsState()
                             Box(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -842,12 +848,14 @@ internal fun PlayerBottomDock(
                                 Surface(
                                     modifier = Modifier
                                         .height(DockChipHeight)
-                                        .tvFocusHighlight(shape = DockChipShape)
                                         .clip(DockChipShape)
                                         .indication(returnInteraction, ripple(bounded = true)),
                                     shape = DockChipShape,
                                     color = LivePulseRed.copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                    border = BorderStroke(
+                                        width = if (returnFocused) 2.5.dp else 1.dp,
+                                        color = if (returnFocused) MaterialTheme.colorScheme.secondary else Color.White.copy(alpha = 0.22f),
+                                    ),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp),
@@ -921,11 +929,7 @@ internal fun PlayerBottomDock(
         if (isTv) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = if (isSeekableVod) {
-                    "OK: Oynat/Duraklat  •  ←/→: ${seekStepSeconds} sn Sar  •  ↑/↓: Kanal Değiştir  •  Geri: Çık"
-                } else {
-                    "OK: Oynat/Duraklat  •  ←/→ veya ↑/↓: Kanal Değiştir  •  Geri: Çık"
-                },
+                text = "Yön Tuşları: Kontrollerde Gezin  •  OK: Seç  •  CH+/CH-: Kanal Değiştir  •  Geri: Kapat",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.65f),
                 maxLines = 1,
@@ -1088,6 +1092,7 @@ internal fun DockActionChip(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -1101,21 +1106,20 @@ internal fun DockActionChip(
         Surface(
             modifier = Modifier
                 .height(DockChipHeight)
-                .tvFocusHighlight(shape = DockChipShape)
                 .clip(DockChipShape)
                 .indication(interactionSource, ripple(bounded = true)),
             shape = DockChipShape,
-            color = if (highlighted) {
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
+            color = if (highlighted || isFocused) {
+                MaterialTheme.colorScheme.secondary.copy(alpha = if (isFocused) 0.30f else 0.22f)
             } else {
                 DockChipGlassFill
             },
             border = BorderStroke(
-                1.dp,
-                if (highlighted) {
-                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.60f)
-                } else {
-                    DockChipGlassBorder
+                width = if (isFocused) 2.5.dp else 1.dp,
+                color = when {
+                    isFocused -> MaterialTheme.colorScheme.secondary
+                    highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.60f)
+                    else -> DockChipGlassBorder
                 },
             ),
         ) {

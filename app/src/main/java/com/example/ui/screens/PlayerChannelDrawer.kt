@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,7 @@ internal fun PlayerLeftChannelEdgeButton(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp, topStart = 8.dp, bottomStart = 8.dp)
 
     Box(
@@ -100,12 +102,14 @@ internal fun PlayerLeftChannelEdgeButton(
         Surface(
             modifier = Modifier
                 .height(if (compact) 40.dp else 48.dp)
-                .tvFocusHighlight(shape = shape)
                 .clip(shape)
                 .indication(interactionSource, ripple(bounded = true, color = Color.White)),
             shape = shape,
-            color = GlassSurfaceDark,
-            border = BorderStroke(1.dp, GlassBorderLight),
+            color = if (isFocused) MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f) else GlassSurfaceDark,
+            border = BorderStroke(
+                width = if (isFocused) 2.5.dp else 1.dp,
+                color = if (isFocused) MaterialTheme.colorScheme.secondary else GlassBorderLight,
+            ),
         ) {
             Row(
                 modifier = Modifier.padding(
