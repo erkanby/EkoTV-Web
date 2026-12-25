@@ -33,9 +33,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -44,7 +42,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,18 +53,14 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -204,23 +197,14 @@ private fun PlayerCategoryChannelDrawerContent(
     onSelectChannel: (ChannelItem) -> Unit,
     onClose: () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
-    val filteredChannels = remember(channels, query) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) channels
-        else channels.filter { it.title.contains(trimmed, ignoreCase = true) }
-    }
-
     val listState = rememberLazyListState()
 
     LaunchedEffect(currentChannel.streamUrl, channels.size) {
-        if (query.isBlank()) {
-            val activeIndex = channels.indexOfFirst {
-                it.id == currentChannel.id || it.streamUrl == currentChannel.streamUrl
-            }
-            if (activeIndex >= 0) {
-                listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
-            }
+        val activeIndex = channels.indexOfFirst {
+            it.id == currentChannel.id || it.streamUrl == currentChannel.streamUrl
+        }
+        if (activeIndex >= 0) {
+            listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
         }
     }
 
@@ -246,7 +230,7 @@ private fun PlayerCategoryChannelDrawerContent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${filteredChannels.size} kanal",
+                    text = "${channels.size} kanal",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.88f),
                     maxLines = 1,
@@ -266,77 +250,9 @@ private fun PlayerCategoryChannelDrawerContent(
             }
         }
 
-        // Compact search bar when category has many channels
-        if (channels.size > 12) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(10.dp),
-                color = Color.White.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.6f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.channel_drawer_search_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.45f),
-                                maxLines = 1,
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("player_channel_drawer_search"),
-                        )
-                    }
-                    if (query.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .clickable { query = "" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.7f),
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-
         HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
 
-        if (filteredChannels.isEmpty()) {
+        if (channels.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -360,7 +276,7 @@ private fun PlayerCategoryChannelDrawerContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(
-                    items = filteredChannels,
+                    items = channels,
                     key = { index, item -> "${item.id}_${item.streamUrl.hashCode()}_$index" },
                 ) { index, item ->
                     val isCurrent = item.id == currentChannel.id || item.streamUrl == currentChannel.streamUrl

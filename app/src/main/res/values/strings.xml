@@ -12,12 +12,21 @@
     <string name="feature_fav_desc">Tüm cihazlarında aynı favoriler ve izleme geçmişi</string>
 
     <string name="nav_home">Ana Sayfa</string>
+    <string name="nav_search">Ara</string>
     <string name="nav_live">Canlı</string>
     <string name="nav_series">Diziler</string>
     <string name="nav_movies">Filmler</string>
     <string name="nav_playlists">Listeler</string>
     <string name="nav_favorites">Favoriler</string>
     <string name="nav_profile">Profil</string>
+
+    <string name="global_search_title">Genel Arama</string>
+    <string name="global_search_hint">Canlı kanal, dizi veya film ara…</string>
+    <string name="global_search_empty_title">Tüm arşivde anında ara</string>
+    <string name="global_search_empty_desc">Canlı TV kanalları, diziler ve filmler arasında tek yerden arama yapın.</string>
+    <string name="global_search_no_results_title">Sonuç bulunamadı</string>
+    <string name="global_search_no_results_desc">Farklı bir kelime deneyin veya filtreyi değiştirin.</string>
+    <string name="global_search_clear">Aramayı temizle</string>
 
     <string name="cloud_synced">Bulutta</string>
     <string name="continue_watching">Kaldığın Yerden Devam Et</string>

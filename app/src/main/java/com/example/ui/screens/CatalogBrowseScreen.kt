@@ -25,12 +25,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -38,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -55,7 +51,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -116,9 +111,6 @@ fun CatalogBrowseScreen(
     var selectedCategoryKey by rememberSaveable(contentType) {
         mutableStateOf(initialScrollState.selectedCategoryKey)
     }
-    var searchQuery by rememberSaveable(contentType) {
-        mutableStateOf(initialScrollState.searchQuery)
-    }
     var visibleLimit by rememberSaveable(contentType) {
         mutableIntStateOf(initialScrollState.visibleLimit.coerceAtLeast(BROWSE_PAGE_SIZE))
     }
@@ -133,12 +125,12 @@ fun CatalogBrowseScreen(
         }
 
     // Sync filter metadata back to ViewModel without clobbering visibleLimit on re-entry/rotation
-    LaunchedEffect(selectedPlaylistFilterId, selectedCategoryKey, searchQuery, visibleLimit) {
+    LaunchedEffect(selectedPlaylistFilterId, selectedCategoryKey, visibleLimit) {
         updateScrollState { state ->
             state.copy(
                 selectedPlaylistFilterId = selectedPlaylistFilterId,
                 selectedCategoryKey = selectedCategoryKey,
-                searchQuery = searchQuery,
+                searchQuery = "",
                 visibleLimit = visibleLimit,
             )
         }
@@ -161,13 +153,6 @@ fun CatalogBrowseScreen(
     val selectCategory: (String?) -> Unit = { catKey ->
         if (selectedCategoryKey != catKey) {
             selectedCategoryKey = catKey
-            visibleLimit = BROWSE_PAGE_SIZE
-        }
-    }
-
-    val updateSearch: (String) -> Unit = { next ->
-        if (searchQuery != next) {
-            searchQuery = next
             visibleLimit = BROWSE_PAGE_SIZE
         }
     }
@@ -241,16 +226,14 @@ fun CatalogBrowseScreen(
         playlists.associate { it.id to it.userId }
     }
 
-    // O(1) category lookup + lightweight filtering WITHOUT hashing/converting 20,000+ items on main thread!
+    // O(1) category lookup WITHOUT hashing/converting 20,000+ items on main thread!
     val filteredRawEntries = remember(
         xtreamCatalogs,
         cloudOnlyItems,
         contentType,
         selectedPlaylistFilterId,
         selectedCategoryKey,
-        searchQuery,
     ) {
-        val q = searchQuery.trim()
         val raw = ArrayList<BrowseRawEntry>(256)
         when {
             selectedCategoryKey != null &&
@@ -258,9 +241,7 @@ fun CatalogBrowseScreen(
                 selectedCategoryKey!!.startsWith("group::") -> {
                 val targetGroup = selectedCategoryKey!!.removePrefix("group::")
                 cloudOnlyItems.forEach { ch ->
-                    if (ch.groupName.ifBlank { "Genel" } == targetGroup &&
-                        (q.isEmpty() || ch.title.contains(q, ignoreCase = true) || ch.groupName.contains(q, ignoreCase = true))
-                    ) {
+                    if (ch.groupName.ifBlank { "Genel" } == targetGroup) {
                         raw.add(BrowseRawEntry.Cloud(ch))
                     }
                 }
@@ -272,15 +253,8 @@ fun CatalogBrowseScreen(
                 val targetCat = parts.getOrNull(1).orEmpty()
                 val catalog = xtreamCatalogs[targetPl]
                 if (catalog != null && (selectedPlaylistFilterId == null || selectedPlaylistFilterId == targetPl)) {
-                    val catItems = catalog.itemsForCategory(contentType, targetCat)
-                    if (q.isEmpty()) {
-                        catItems.forEach { raw.add(BrowseRawEntry.Xtream(targetPl, it)) }
-                    } else {
-                        catItems.forEach { p ->
-                            if (p.title.contains(q, ignoreCase = true) || p.groupName.contains(q, ignoreCase = true)) {
-                                raw.add(BrowseRawEntry.Xtream(targetPl, p))
-                            }
-                        }
+                    catalog.itemsForCategory(contentType, targetCat).forEach {
+                        raw.add(BrowseRawEntry.Xtream(targetPl, it))
                     }
                 }
             }
@@ -288,21 +262,12 @@ fun CatalogBrowseScreen(
             else -> {
                 xtreamCatalogs.forEach { (plId, catalog) ->
                     if (selectedPlaylistFilterId != null && selectedPlaylistFilterId != plId) return@forEach
-                    val itemsForType = catalog.itemsFor(contentType)
-                    if (q.isEmpty()) {
-                        itemsForType.forEach { raw.add(BrowseRawEntry.Xtream(plId, it)) }
-                    } else {
-                        itemsForType.forEach { p ->
-                            if (p.title.contains(q, ignoreCase = true) || p.groupName.contains(q, ignoreCase = true)) {
-                                raw.add(BrowseRawEntry.Xtream(plId, p))
-                            }
-                        }
+                    catalog.itemsFor(contentType).forEach {
+                        raw.add(BrowseRawEntry.Xtream(plId, it))
                     }
                 }
                 cloudOnlyItems.forEach { ch ->
-                    if (q.isEmpty() || ch.title.contains(q, ignoreCase = true) || ch.groupName.contains(q, ignoreCase = true)) {
-                        raw.add(BrowseRawEntry.Cloud(ch))
-                    }
+                    raw.add(BrowseRawEntry.Cloud(ch))
                 }
             }
         }
@@ -368,9 +333,9 @@ fun CatalogBrowseScreen(
         StreamContentType.VOD -> stringResource(R.string.nav_movies)
     }
 
-    if (selectedCategoryKey != null || searchQuery.isNotBlank()) {
+    if (selectedCategoryKey != null) {
         BackHandler {
-            if (searchQuery.isNotBlank()) updateSearch("") else selectCategory(null)
+            selectCategory(null)
         }
     }
 
@@ -445,20 +410,7 @@ fun CatalogBrowseScreen(
                     }
                 }
 
-                if (isCompactLandscape && !showEmptyState && totalSectionCount > 0) {
-                    CompactLandscapeSearchBar(
-                        value = searchQuery,
-                        onValueChange = updateSearch,
-                        placeholder = when (contentType) {
-                            StreamContentType.LIVE -> "Kanal veya kategori ara…"
-                            StreamContentType.SERIES -> "Dizi veya kategori ara…"
-                            StreamContentType.VOD -> "Film veya kategori ara…"
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("browse_search_input"),
-                    )
-                } else if (isCompactLandscape) {
+                if (isCompactLandscape) {
                     Spacer(Modifier.weight(1f))
                 }
 
@@ -663,7 +615,7 @@ fun CatalogBrowseScreen(
 
                 // Restore split-pane item grid position (survives category switches & portrait <-> landscape rotation)
                 var splitGridRestoredFor by remember { mutableStateOf<String?>(null) }
-                val splitRestoreKey = "split::$activeCatStorageKey::$searchQuery::$cols"
+                val splitRestoreKey = "split::$activeCatStorageKey::$cols"
                 LaunchedEffect(splitRestoreKey, displayed.isNotEmpty()) {
                     if (displayed.isEmpty() || splitGridRestoredFor == splitRestoreKey) return@LaunchedEffect
                     val saved = scrollStateRef.value.categoryPositions[activeCatStorageKey]
@@ -756,7 +708,7 @@ fun CatalogBrowseScreen(
                         modifier = Modifier.fillMaxHeight(),
                     )
 
-                    // RIGHT PANE: Search (non-compact) + Category Header + Side-by-side grid items
+                    // RIGHT PANE: Category Header + Side-by-side grid items
                     LazyColumn(
                         state = splitGridListState,
                         modifier = Modifier
@@ -769,66 +721,36 @@ fun CatalogBrowseScreen(
                         verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
                     ) {
                         item(key = "split_search_and_header") {
-                            Column(verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 4.dp else 10.dp)) {
-                                if (!isCompactLandscape) {
-                                    OutlinedTextField(
-                                        value = searchQuery,
-                                        onValueChange = updateSearch,
-                                        placeholder = {
-                                            Text(
-                                                text = when (contentType) {
-                                                    StreamContentType.LIVE -> "Canlı kanal veya kategori ara…"
-                                                    StreamContentType.SERIES -> "Dizi veya kategori ara…"
-                                                    StreamContentType.VOD -> "Film veya kategori ara…"
-                                                }
-                                            )
-                                        },
-                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                        trailingIcon = if (searchQuery.isNotBlank()) {
-                                            {
-                                                IconButton(onClick = { updateSearch("") }) {
-                                                    Icon(Icons.Rounded.Clear, contentDescription = "Aramayı temizle")
-                                                }
-                                            }
-                                        } else null,
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("browse_search_input"),
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = if (searchQuery.isNotBlank()) "Arama: $searchQuery" else activeCatName,
-                                        style = if (isCompactLandscape) {
-                                            MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                        } else {
-                                            MaterialTheme.typography.titleMedium
-                                        },
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "$filteredTotalCount içerik",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = activeCatName,
+                                    style = if (isCompactLandscape) {
+                                        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    } else {
+                                        MaterialTheme.typography.titleMedium
+                                    },
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "$filteredTotalCount içerik",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
 
                         if (displayed.isEmpty()) {
                             item(key = "split_no_matches") {
                                 Text(
-                                    text = "Aramayla eşleşen içerik bulunamadı.",
+                                    text = "Bu kategoride içerik bulunamadı.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(vertical = 24.dp),
@@ -901,11 +823,11 @@ fun CatalogBrowseScreen(
             } else {
                 // Phone layout (< 700dp):
                 // Root view: Categories strictly 1-column vertical ("alt alta")
-                // Inside category or search: Items side-by-side 2-column grid ("yan yana")
-                val showingCategories = selectedCategoryKey == null && searchQuery.isBlank() && sectionCategories.size > 1
+                // Inside category: Items side-by-side 2-column grid ("yan yana")
+                val showingCategories = selectedCategoryKey == null && sectionCategories.size > 1
                 val activeCatStorageKey = selectedCategoryKey ?: BROWSE_ALL_ID
                 val displayed = displayedItems
-                val phoneHeaderCount = (if (playlists.size > 1) 1 else 0) + 1 + 1 // playlistRow? + search_bar + active_cat_bar
+                val phoneHeaderCount = (if (playlists.size > 1) 1 else 0) + 1 // playlistRow? + active_cat_bar
 
                 // Separate LazyListStates so entering a category never clamps or resets the category list position!
                 val phoneCategoryListState = rememberLazyListState(
@@ -947,7 +869,7 @@ fun CatalogBrowseScreen(
                 }
 
                 var phoneItemsRestoredFor by remember { mutableStateOf<String?>(null) }
-                val phoneItemsRestoreKey = "phone::$activeCatStorageKey::$searchQuery::2"
+                val phoneItemsRestoreKey = "phone::$activeCatStorageKey::2"
 
                 LaunchedEffect(showingCategories, phoneItemsRestoreKey, displayed.isNotEmpty()) {
                     if (showingCategories || displayed.isEmpty() || phoneItemsRestoredFor == phoneItemsRestoreKey) {
@@ -1032,28 +954,6 @@ fun CatalogBrowseScreen(
                             }
                         }
 
-                        item(key = "search_bar") {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = updateSearch,
-                                placeholder = {
-                                    Text(
-                                        text = when (contentType) {
-                                            StreamContentType.LIVE -> "Canlı kanal veya kategori ara…"
-                                            StreamContentType.SERIES -> "Dizi veya kategori ara…"
-                                            StreamContentType.VOD -> "Film veya kategori ara…"
-                                        }
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("browse_search_input"),
-                            )
-                        }
-
                         // Strictly vertical 1-column categories ("alt alta")
                         item(key = "cat_all") {
                             CategoryRowCard(
@@ -1119,35 +1019,6 @@ fun CatalogBrowseScreen(
                             }
                         }
 
-                        item(key = "search_bar") {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = updateSearch,
-                                placeholder = {
-                                    Text(
-                                        text = when (contentType) {
-                                            StreamContentType.LIVE -> "Canlı kanal veya kategori ara…"
-                                            StreamContentType.SERIES -> "Dizi veya kategori ara…"
-                                            StreamContentType.VOD -> "Film veya kategori ara…"
-                                        }
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                trailingIcon = if (searchQuery.isNotBlank()) {
-                                    {
-                                        IconButton(onClick = { updateSearch("") }) {
-                                            Icon(Icons.Rounded.Clear, contentDescription = "Aramayı temizle")
-                                        }
-                                    }
-                                } else null,
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("browse_search_input"),
-                            )
-                        }
-
                         item(key = "active_cat_bar") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1159,7 +1030,6 @@ fun CatalogBrowseScreen(
                                         selected = true,
                                         onClick = {
                                             selectCategory(null)
-                                            updateSearch("")
                                         },
                                         leadingIcon = {
                                             Icon(
@@ -1198,7 +1068,7 @@ fun CatalogBrowseScreen(
                         if (displayed.isEmpty()) {
                             item(key = "no_matches") {
                                 Text(
-                                    text = "Aramayla eşleşen içerik bulunamadı.",
+                                    text = "Bu kategoride içerik bulunamadı.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(vertical = 24.dp),
@@ -1304,68 +1174,4 @@ private fun computeGridRestorePosition(
     return if (saved.rawIndex > 0 || saved.rawOffset > 0) {
         saved.rawIndex to saved.rawOffset
     } else null
-}
-
-@Composable
-private fun CompactLandscapeSearchBar(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.height(40.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 10.dp, end = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (value.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (value.isNotBlank()) {
-                IconButton(onClick = { onValueChange("") }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Clear,
-                        contentDescription = "Aramayı temizle",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
-    }
 }

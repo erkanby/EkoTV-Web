@@ -29,12 +29,14 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -87,6 +89,7 @@ import com.example.ui.screens.AddPlaylistBottomSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CatalogBrowseScreen
 import com.example.ui.screens.FavoritesScreen
+import com.example.ui.screens.GlobalSearchScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MediaDetailSheet
 import com.example.ui.screens.PlayerScreen
@@ -105,6 +108,7 @@ private enum class AppTab(
     val unselectedIcon: ImageVector,
 ) {
     HOME("home", R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
+    SEARCH("search", R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search),
     LIVE("live", R.string.nav_live, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv),
     SERIES("series", R.string.nav_series, Icons.Rounded.Tv, Icons.Outlined.Tv),
     MOVIES("movies", R.string.nav_movies, Icons.Rounded.Movie, Icons.Outlined.Movie),
@@ -300,7 +304,7 @@ private fun AuthenticatedAppShell(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .width(42.dp)
+                                                .width(38.dp)
                                                 .height(26.dp)
                                                 .clip(RoundedCornerShape(50))
                                                 .background(
@@ -313,21 +317,21 @@ private fun AuthenticatedAppShell(
                                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                                 contentDescription = stringResource(tab.labelRes),
                                                 tint = fgColor,
-                                                modifier = Modifier.size(20.dp),
+                                                modifier = Modifier.size(19.dp),
                                             )
                                         }
                                         Spacer(Modifier.height(3.dp))
                                         Text(
                                             text = stringResource(tab.labelRes),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                lineHeight = 12.sp,
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             ),
                                             color = fgColor,
                                             maxLines = 1,
                                             softWrap = false,
-                                            overflow = TextOverflow.Clip,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -367,7 +371,7 @@ private fun AuthenticatedAppShell(
                                         contentColor = MaterialTheme.colorScheme.onPrimary,
                                         shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier
-                                            .padding(top = 12.dp)
+                                            .padding(top = 8.dp)
                                             .testTag("rail_add_playlist"),
                                     ) {
                                         Icon(
@@ -377,40 +381,46 @@ private fun AuthenticatedAppShell(
                                     }
                                 },
                             ) {
-                                Spacer(Modifier.weight(1f))
-                                AppTab.entries.forEach { tab ->
-                                    val selected = !showProfile && !showPlaylists && currentTab == tab
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = {
-                                            showProfile = false
-                                            showPlaylists = false
-                                            currentTab = tab
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = stringResource(tab.labelRes),
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = stringResource(tab.labelRes),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        ),
-                                        modifier = Modifier.testTag("rail_${tab.route}"),
-                                    )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                                ) {
+                                    AppTab.entries.forEach { tab ->
+                                        val selected = !showProfile && !showPlaylists && currentTab == tab
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = {
+                                                showProfile = false
+                                                showPlaylists = false
+                                                currentTab = tab
+                                            },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = stringResource(tab.labelRes),
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(tab.labelRes),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
+                                            modifier = Modifier.testTag("rail_${tab.route}"),
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -509,6 +519,24 @@ private fun AuthenticatedAppShell(
                                         showProfile = true
                                     },
                                     onRemoveRecent = viewModel::removeFromRecentlyWatched,
+                                )
+
+                                AppTab.SEARCH.name -> GlobalSearchScreen(
+                                    playlistsState = playlistsState,
+                                    channelsState = channelsState,
+                                    xtreamCatalogs = xtreamCatalogs,
+                                    userDisplayName = userDisplayName,
+                                    userPhotoUrl = userPhotoUrl,
+                                    onSelectChannel = viewModel::onItemSelected,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onOpenPlaylists = {
+                                        showProfile = false
+                                        showPlaylists = true
+                                    },
+                                    onOpenProfile = {
+                                        showPlaylists = false
+                                        showProfile = true
+                                    },
                                 )
 
                                 AppTab.LIVE.name -> CatalogBrowseScreen(

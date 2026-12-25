@@ -27,12 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -131,7 +130,6 @@ fun PlaylistsScreen(
     var selectedSectionRaw by rememberSaveable { mutableStateOf(initialScrollState.selectedSectionRaw) }
     val selectedSection = StreamContentType.fromRaw(selectedSectionRaw)
     var selectedCategoryId by rememberSaveable { mutableStateOf(initialScrollState.selectedCategoryId) }
-    var searchQuery by rememberSaveable { mutableStateOf(initialScrollState.searchQuery) }
     var visibleLimit by rememberSaveable { mutableIntStateOf(initialScrollState.visibleLimit.coerceAtLeast(PAGE_SIZE)) }
 
     val playlists = (playlistsState as? UiState.Success)?.data.orEmpty()
@@ -150,13 +148,13 @@ fun PlaylistsScreen(
             }
         }
 
-    LaunchedEffect(selectedPlaylistId, selectedSectionRaw, selectedCategoryId, searchQuery, visibleLimit) {
+    LaunchedEffect(selectedPlaylistId, selectedSectionRaw, selectedCategoryId, visibleLimit) {
         updateScrollState { state ->
             state.copy(
                 selectedPlaylistId = selectedPlaylistId,
                 selectedSectionRaw = selectedSectionRaw,
                 selectedCategoryId = selectedCategoryId,
-                searchQuery = searchQuery,
+                searchQuery = "",
                 visibleLimit = visibleLimit,
             )
         }
@@ -169,7 +167,6 @@ fun PlaylistsScreen(
             selectedPlaylistId = jump.playlistId
             selectedSectionRaw = jump.contentType.raw
             selectedCategoryId = jump.categoryId
-            searchQuery = ""
             visibleLimit = PAGE_SIZE
             onConsumeJump()
         }
@@ -228,7 +225,7 @@ fun PlaylistsScreen(
         }
     }
 
-    val showingCategories = selectedCategoryId == null && searchQuery.isBlank() && sectionCategories.size > 1
+    val showingCategories = selectedCategoryId == null && sectionCategories.size > 1
 
     val filteredRawEntries = remember(
         selectedPlaylist?.id,
@@ -236,34 +233,21 @@ fun PlaylistsScreen(
         cloudSectionItems,
         selectedSection,
         selectedCategoryId,
-        searchQuery,
         showingCategories,
     ) {
         val activePl = selectedPlaylist ?: return@remember emptyList()
         if (showingCategories) return@remember emptyList()
-        val query = searchQuery.trim()
         if (activeCatalog != null) {
             val baseList = if (selectedCategoryId == null || selectedCategoryId == ALL_CATEGORIES_ID) {
                 activeCatalog.itemsFor(selectedSection)
             } else {
                 activeCatalog.itemsForCategory(selectedSection, selectedCategoryId!!)
             }
-            if (query.isEmpty()) {
-                baseList.map { PlaylistRawEntry.Xtream(it, activePl.id, activePl.userId) }
-            } else {
-                baseList.mapNotNull { p ->
-                    if (p.title.contains(query, ignoreCase = true) || p.groupName.contains(query, ignoreCase = true)) {
-                        PlaylistRawEntry.Xtream(p, activePl.id, activePl.userId)
-                    } else null
-                }
-            }
+            baseList.map { PlaylistRawEntry.Xtream(it, activePl.id, activePl.userId) }
         } else {
             cloudSectionItems.mapNotNull { ch ->
                 val matchesCat = selectedCategoryId == null || selectedCategoryId == ALL_CATEGORIES_ID || ch.groupName == selectedCategoryId
-                val matchesSearch = query.isEmpty() ||
-                    ch.title.contains(query, ignoreCase = true) ||
-                    ch.groupName.contains(query, ignoreCase = true)
-                if (matchesCat && matchesSearch) PlaylistRawEntry.Cloud(ch) else null
+                if (matchesCat) PlaylistRawEntry.Cloud(ch) else null
             }
         }
     }
@@ -325,7 +309,6 @@ fun PlaylistsScreen(
     if (selectedPlaylist != null || onBack != null) {
         BackHandler {
             when {
-                selectedPlaylist != null && searchQuery.isNotBlank() -> searchQuery = ""
                 selectedPlaylist != null && selectedCategoryId != null -> selectedCategoryId = null
                 selectedPlaylist != null -> selectedPlaylistId = null
                 else -> onBack?.invoke()
@@ -343,7 +326,7 @@ fun PlaylistsScreen(
         val maxContentWidth = if (useTwoColumns) 1180.dp else 840.dp
         val horizontalPad = if (isCompactLandscape) 12.dp else if (useTwoColumns) 24.dp else 16.dp
         val listState = rememberLazyListState()
-        val scrollKey = "${selectedPlaylistId.orEmpty()}::${selectedSection.raw}::${selectedCategoryId.orEmpty()}::$searchQuery"
+        val scrollKey = "${selectedPlaylistId.orEmpty()}::${selectedSection.raw}::${selectedCategoryId.orEmpty()}"
         val currentCols = if (selectedSection == StreamContentType.VOD || selectedSection == StreamContentType.SERIES) posterCols else if (useTwoColumns) 3 else 2
         val restoreSignature = "$scrollKey::$currentCols::$useTwoColumns"
         var restoredSignature by remember { mutableStateOf<String?>(null) }
@@ -422,7 +405,6 @@ fun PlaylistsScreen(
                             IconButton(
                                 onClick = {
                                     when {
-                                        selectedPlaylist != null && searchQuery.isNotBlank() -> searchQuery = ""
                                         selectedPlaylist != null && selectedCategoryId != null -> selectedCategoryId = null
                                         selectedPlaylist != null -> selectedPlaylistId = null
                                         else -> onBack?.invoke()
@@ -581,28 +563,6 @@ fun PlaylistsScreen(
                     }
                 }
 
-                // Search bar (searches across ALL items in the selected section, even without picking a category)
-                item(key = "search_bar") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(stringResource(R.string.search_channels_hint)) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = if (searchQuery.isNotBlank()) {
-                            {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Clear, contentDescription = "Aramayı temizle")
-                                }
-                            }
-                        } else null,
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("playlist_search_input"),
-                    )
-                }
-
                 if (showingCategories) {
                     // Strictly vertical single-column provider categories ("alt alta")
                     item(key = "all_category_card") {
@@ -643,7 +603,6 @@ fun PlaylistsScreen(
                                     selected = true,
                                     onClick = {
                                         selectedCategoryId = null
-                                        searchQuery = ""
                                     },
                                     leadingIcon = {
                                         Icon(
@@ -685,7 +644,7 @@ fun PlaylistsScreen(
                     if (displayed.isEmpty()) {
                         item(key = "no_matches") {
                             Text(
-                                text = if (isLoadingThis) "Yükleniyor…" else "Aramayla eşleşen içerik bulunamadı.",
+                                text = if (isLoadingThis) "Yükleniyor…" else "Bu kategoride içerik bulunamadı.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 24.dp),
@@ -799,7 +758,6 @@ fun PlaylistsScreen(
                                         selectedPlaylistId = playlist.id
                                         selectedSectionRaw = StreamContentType.LIVE.raw
                                         selectedCategoryId = null
-                                        searchQuery = ""
                                     },
                                     onRefresh = { onRefreshPlaylist(playlist) },
                                     onDelete = { onDeletePlaylist(playlist) },
@@ -999,20 +957,38 @@ fun AddPlaylistBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = stringResource(R.string.add_playlist),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.add_playlist),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("add_playlist_close_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_close_player),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             val tabs = listOf(
                 stringResource(R.string.add_mode_xtream),

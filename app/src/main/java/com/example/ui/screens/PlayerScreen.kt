@@ -109,15 +109,18 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -353,46 +356,48 @@ fun PlayerScreen(
         DefaultBandwidthMeter.Builder(context).build()
     }
 
-    val exoPlayer = remember(context, trackSelector, bandwidthMeter, audioManager) {
-        // Larger PCM AudioTrack buffer (600ms-1200ms) + 16-bit stereo PCM over Bluetooth A2DP
-        // prevents wireless headphone underruns and 2-3s audio dropouts on Android TV/phones.
-        val audioBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(600_000)
-            .setMaxPcmBufferDurationUs(1_200_000)
-            .setPcmBufferMultiplicationFactor(4)
-            .build()
+    val exoPlayer = remember(context, trackSelector, bandwidthMeter, audioManager, isTv) {
+        // Explicit constant-power multichannel (3..8ch) -> 2ch stereo downmix processor so
+        // 5.1/7.1 AC3/E-AC3/AAC streams always reach AudioTrack & Bluetooth A2DP as pure stereo PCM.
+        val stereoDownmixProcessor = buildStereoDownmixProcessor()
 
         val renderersFactory = object : DefaultRenderersFactory(context) {
+            @Suppress("DEPRECATION")
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
-                val builder = DefaultAudioSink.Builder(context)
+                // Use no-arg Builder with explicit DEFAULT_AUDIO_CAPABILITIES (16-bit stereo PCM)
+                // so Android TV's HDMI AudioCapabilitiesReceiver cannot re-enable AC3/E-AC3/DTS
+                // passthrough over Bluetooth A2DP headphones, which causes 2-3s silent dropouts.
+                return DefaultAudioSink.Builder()
+                    .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                    .setAudioProcessors(arrayOf(stereoDownmixProcessor))
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(false)
-                    .setAudioTrackBufferSizeProvider(audioBufferSizeProvider)
-                if (isWirelessAudioOutputActive(audioManager)) {
-                    // Force clean 2-channel 16-bit PCM for Bluetooth headphones (no surround/AC3 passthrough)
-                    builder.setAudioCapabilities(
-                        AudioCapabilities(intArrayOf(C.ENCODING_PCM_16BIT), 2)
-                    )
-                }
-                return builder.build()
+                    .build()
             }
         }
-            // Prefer native platform MediaCodec for standard AAC/MP3 (stable Bluetooth A2DP clock sync),
-            // while automatically falling back to Jellyfin FFmpeg for AC3/E-AC3/DTS/TrueHD/MP2.
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // Prefer Jellyfin FFmpeg software audio decoder so AC3/E-AC3/DTS/AAC/MP2 decode
+            // cleanly to 16-bit PCM before AudioSink, bypassing TV vendor codec Bluetooth bugs.
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000,
+                20_000,
                 50_000,
-                1_500,
-                3_000,
+                2_000,
+                4_000,
             )
+            .build()
+
+        // Lock live playback speed to 1.0x so ExoPlayer does not warp audio speed at t=2-3s
+        // against Bluetooth A2DP latency, which frequently stalls TV Bluetooth audio sinks.
+        val liveSpeedControl = DefaultLivePlaybackSpeedControl.Builder()
+            .setFallbackMinPlaybackSpeed(1f)
+            .setFallbackMaxPlaybackSpeed(1f)
             .build()
 
         val httpFactory = DefaultHttpDataSource.Factory()
@@ -402,18 +407,23 @@ fun PlayerScreen(
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
 
+        // AUDIO_CONTENT_TYPE_MUSIC + SPATIALIZATION_BEHAVIOR_NEVER bypasses Android TV Dolby MS12
+        // cinema post-processing & Spatializer hijacks that mute Bluetooth headphones after 2-3s.
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
             .build()
 
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
+            .setLivePlaybackSpeedControl(liveSpeedControl)
             .setBandwidthMeter(bandwidthMeter)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(!isTv)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
                 volume = 1f
@@ -421,21 +431,25 @@ fun PlayerScreen(
             }
     }
 
-    // Dynamically enforce 2-channel stereo downmix whenever Bluetooth headphones connect mid-playback
+    // Dynamically enforce 2-channel stereo preference and clear stale BT SCO mode on route changes
     DisposableEffect(audioManager, trackSelector) {
-        fun syncChannelCap() {
+        fun syncWirelessAudioState() {
             val wireless = isWirelessAudioOutputActive(audioManager)
+            if (wireless && audioManager.mode != AudioManager.MODE_NORMAL) {
+                runCatching { audioManager.mode = AudioManager.MODE_NORMAL }
+            }
             trackSelector.setParameters(
                 trackSelector.buildUponParameters()
                     .setMaxAudioChannelCount(if (wireless) 2 else Int.MAX_VALUE)
             )
         }
+        syncWirelessAudioState()
         val callback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                syncChannelCap()
+                syncWirelessAudioState()
             }
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                syncChannelCap()
+                syncWirelessAudioState()
             }
         }
         audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
@@ -843,6 +857,18 @@ fun PlayerScreen(
                     useCatchUpFallbackUrl = true
                     return
                 }
+                if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
+                ) {
+                    // Recover transparently from transient Bluetooth A2DP AudioTrack route hiccups
+                    val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    exoPlayer.prepare()
+                    if (currentChannel.parsedType == StreamContentType.VOD && resumePos > 0L) {
+                        exoPlayer.seekTo(resumePos)
+                    }
+                    exoPlayer.playWhenReady = true
+                    return
+                }
                 isBuffering = false
                 showControls = false
                 errorText = if (cu != null) {
@@ -860,7 +886,26 @@ fun PlayerScreen(
                 }
             }
         }
+        var lastAudioRecoveryElapsedMs = 0L
+        val analyticsListener = object : AnalyticsListener {
+            override fun onAudioSinkError(
+                eventTime: AnalyticsListener.EventTime,
+                audioSinkError: Exception,
+            ) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastAudioRecoveryElapsedMs > 4_000L) {
+                    lastAudioRecoveryElapsedMs = now
+                    val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    exoPlayer.prepare()
+                    if (currentChannel.parsedType == StreamContentType.VOD && resumePos > 0L) {
+                        exoPlayer.seekTo(resumePos)
+                    }
+                    exoPlayer.playWhenReady = true
+                }
+            }
+        }
         exoPlayer.addListener(listener)
+        exoPlayer.addAnalyticsListener(analyticsListener)
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
@@ -878,6 +923,7 @@ fun PlayerScreen(
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            exoPlayer.removeAnalyticsListener(analyticsListener)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1822,6 +1868,99 @@ fun PlayerScreen(
             onDisableSubtitles = ::disableSubtitles,
             onSelectSubtitle = ::selectSubtitleTrack,
             onDismiss = { showTrackDialog = false },
+        )
+    }
+}
+
+@OptIn(UnstableApi::class)
+private fun buildStereoDownmixProcessor(): ChannelMixingAudioProcessor {
+    return ChannelMixingAudioProcessor().apply {
+        // 3.0 (L, R, C) -> Stereo
+        putChannelMixingMatrix(
+            ChannelMixingMatrix(
+                3,
+                2,
+                floatArrayOf(
+                    0.70f, 0.00f,
+                    0.00f, 0.70f,
+                    0.50f, 0.50f,
+                ),
+            )
+        )
+        // 4.0 (FL, FR, BL, BR) -> Stereo
+        putChannelMixingMatrix(
+            ChannelMixingMatrix(
+                4,
+                2,
+                floatArrayOf(
+                    0.65f, 0.00f,
+                    0.00f, 0.65f,
+                    0.46f, 0.00f,
+                    0.00f, 0.46f,
+                ),
+            )
+        )
+        // 5.0 (FL, FR, C, BL, BR) -> Stereo
+        putChannelMixingMatrix(
+            ChannelMixingMatrix(
+                5,
+                2,
+                floatArrayOf(
+                    0.60f, 0.00f,
+                    0.00f, 0.60f,
+                    0.42f, 0.42f,
+                    0.42f, 0.00f,
+                    0.00f, 0.42f,
+                ),
+            )
+        )
+        // 5.1 (FL, FR, C, LFE, BL, BR) -> Stereo
+        putChannelMixingMatrix(
+            ChannelMixingMatrix(
+                6,
+                2,
+                floatArrayOf(
+                    0.55f, 0.00f,
+                    0.00f, 0.55f,
+                    0.39f, 0.39f,
+                    0.22f, 0.22f,
+                    0.39f, 0.00f,
+                    0.00f, 0.39f,
+                ),
+            )
+        )
+        // 6.1 (FL, FR, C, LFE, BC, SL, SR) -> Stereo
+        putChannelMixingMatrix(
+            ChannelMixingMatrix(
+                7,
+                2,
+                floatArrayOf(
+                    0.50f, 0.00f,
+                    0.00f, 0.50f,
+                    0.35f, 0.35f,
+                    0.20f, 0.20f,
+                    0.25f, 0.25f,
+                    0.35f, 0.00f,
+                    0.00f, 0.35f,
+                ),
+            )
+        )
+        // 7.1 (FL, FR, C, LFE, BL, BR, SL, SR) -> Stereo
+        putChannelMixingMatrix(
+            ChannelMixingMatrix(
+                8,
+                2,
+                floatArrayOf(
+                    0.48f, 0.00f,
+                    0.00f, 0.48f,
+                    0.34f, 0.34f,
+                    0.20f, 0.20f,
+                    0.34f, 0.00f,
+                    0.00f, 0.34f,
+                    0.34f, 0.00f,
+                    0.00f, 0.34f,
+                ),
+            )
         )
     }
 }

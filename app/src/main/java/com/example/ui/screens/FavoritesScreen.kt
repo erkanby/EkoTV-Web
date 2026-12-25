@@ -18,18 +18,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -85,7 +82,6 @@ fun FavoritesScreen(
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedGroupRaw by rememberSaveable { mutableStateOf<String?>(null) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val selectedGroupFilter = selectedGroupRaw?.let { StreamContentType.fromRaw(it) }
     val allChannels = (channelsState as? UiState.Success)?.data.orEmpty()
@@ -107,23 +103,11 @@ fun FavoritesScreen(
         }
     }
 
-    val searchFilteredItems = remember(baseTabItems, searchQuery) {
-        val q = searchQuery.trim()
-        if (q.isEmpty()) {
-            baseTabItems
-        } else {
-            baseTabItems.filter {
-                it.title.contains(q, ignoreCase = true) ||
-                    it.groupName.contains(q, ignoreCase = true)
-            }
-        }
-    }
-
-    val groupedByType = remember(searchFilteredItems, liveStreamUrls) {
+    val groupedByType = remember(baseTabItems, liveStreamUrls) {
         val live = mutableListOf<ChannelItem>()
         val series = mutableListOf<ChannelItem>()
         val movies = mutableListOf<ChannelItem>()
-        searchFilteredItems.forEach { ch ->
+        baseTabItems.forEach { ch ->
             when (classifyFavoriteGroup(ch, liveStreamUrls)) {
                 StreamContentType.LIVE -> live.add(ch)
                 StreamContentType.SERIES -> series.add(ch)
@@ -230,30 +214,6 @@ fun FavoritesScreen(
             }
 
             if (baseTabItems.isNotEmpty()) {
-                item(key = "search") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(stringResource(R.string.search_channels_hint)) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = if (searchQuery.isNotBlank()) {
-                            {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Clear,
-                                        contentDescription = "Aramayı temizle",
-                                    )
-                                }
-                            }
-                        } else null,
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("favorites_search_input"),
-                    )
-                }
-
                 item(key = "group_filter_chips") {
                     val allLabel = stringResource(R.string.favorites_filter_all)
                     val liveLabel = stringResource(R.string.nav_live)
@@ -268,7 +228,7 @@ fun FavoritesScreen(
                             FilterChip(
                                 selected = selectedGroupFilter == null,
                                 onClick = { selectedGroupRaw = null },
-                                label = { Text("$allLabel (${searchFilteredItems.size})") },
+                                label = { Text("$allLabel (${baseTabItems.size})") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -378,12 +338,11 @@ fun FavoritesScreen(
                     EmptyArtworkState(
                         title = stringResource(R.string.favorites_group_empty_title),
                         description = stringResource(R.string.favorites_group_empty_desc),
-                        primaryButtonLabel = if (selectedGroupFilter != null || searchQuery.isNotBlank()) {
+                        primaryButtonLabel = if (selectedGroupFilter != null) {
                             stringResource(R.string.favorites_show_all_action)
                         } else null,
                         onPrimaryClick = {
                             selectedGroupRaw = null
-                            searchQuery = ""
                         },
                     )
                 }
