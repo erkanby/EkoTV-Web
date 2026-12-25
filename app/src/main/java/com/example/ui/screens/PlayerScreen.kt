@@ -811,7 +811,11 @@ fun PlayerScreen(
 
     val minimizePlayerAction: () -> Unit = {
         triggerSave()
-        onMinimize()
+        if (isLiveChannel) {
+            onMinimize()
+        } else {
+            onClose()
+        }
     }
 
     BackHandler(enabled = !isMinimized, onBack = {
@@ -920,29 +924,18 @@ fun PlayerScreen(
 
     val latestOnDockedChanged by rememberUpdatedState(onDockedMiniPlayerChanged)
     val latestOnExpand by rememberUpdatedState(onExpand)
-    val latestOnClose by rememberUpdatedState(exitPlayer)
 
-    LaunchedEffect(isMinimized, exoPlayer) {
-        if (isMinimized) {
+    LaunchedEffect(isMinimized, isLiveChannel, exoPlayer) {
+        if (isMinimized && isLiveChannel) {
             latestOnDockedChanged { compactLandscape ->
                 DockedInlineMiniPlayer(
                     exoPlayer = exoPlayer,
                     channel = currentChannel,
                     activeCatchUp = currentActiveCatchUp,
-                    isPlaying = isPlaying,
                     isBuffering = isBuffering && errorText == null,
                     hasError = errorText != null,
                     isCompactLandscape = compactLandscape,
                     onExpand = latestOnExpand,
-                    onTogglePlayPause = {
-                        if (exoPlayer.isPlaying) {
-                            exoPlayer.pause()
-                            triggerSave()
-                        } else {
-                            exoPlayer.play()
-                        }
-                    },
-                    onClose = latestOnClose,
                 )
             }
         } else {
@@ -956,7 +949,7 @@ fun PlayerScreen(
         }
     }
 
-    if (isMinimized) {
+    if (isMinimized && isLiveChannel) {
         return
     }
 

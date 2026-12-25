@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,20 +17,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,14 +50,15 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.ActiveCatchUpPlayback
 import com.example.data.ChannelItem
-import com.example.data.StreamContentType
+import com.example.ui.components.ChannelLogo
 import com.example.ui.components.rememberIsTelevision
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.theme.LivePulseRed
 
 /**
- * Built-in top-docked mini-player bar rendered directly above the active channel/catalog screen.
- * Uses Media3 hardware SurfaceView (PlayerView) instead of TextureView to avoid 60fps GPU frame
- * copies on Android TV, and supports full D-pad navigation without obscuring any content cards.
+ * Large, distraction-free built-in live TV preview docked cleanly at the top of the menu.
+ * Plays continuously with hardware-accelerated PlayerView and expands to fullscreen on click/OK
+ * without cluttering transport or overlay buttons.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -67,254 +66,371 @@ internal fun DockedInlineMiniPlayer(
     exoPlayer: ExoPlayer,
     channel: ChannelItem,
     activeCatchUp: ActiveCatchUpPlayback?,
-    isPlaying: Boolean,
     isBuffering: Boolean,
     hasError: Boolean,
     isCompactLandscape: Boolean,
     onExpand: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isTv = rememberIsTelevision()
-    val barHeight = when {
-        isTv -> 108.dp
-        isCompactLandscape -> 72.dp
-        else -> 82.dp
-    }
-
-    val isLiveChannel = channel.parsedType == StreamContentType.LIVE
     val badgeLabel = when {
         activeCatchUp?.isLiveTimeshift == true -> stringResource(R.string.live_timeshift_badge)
         activeCatchUp != null -> stringResource(R.string.catchup_watching_badge)
-        isLiveChannel -> stringResource(R.string.live_badge)
-        else -> stringResource(R.string.vod_badge)
+        else -> stringResource(R.string.live_badge)
     }
-    val badgeColor = when {
-        activeCatchUp != null -> MaterialTheme.colorScheme.secondary
-        isLiveChannel -> Color(0xFFEF4444)
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val badgeColor = if (activeCatchUp != null) MaterialTheme.colorScheme.secondary else LivePulseRed
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)),
-        tonalElevation = 4.dp,
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (isTv) 8.dp else 12.dp,
-                vertical = if (isCompactLandscape) 4.dp else 6.dp,
-            )
-            .height(barHeight)
-            .testTag("docked_mini_player"),
+                horizontal = if (isTv) 8.dp else if (isCompactLandscape) 10.dp else 14.dp,
+                vertical = if (isCompactLandscape) 4.dp else 8.dp,
+            ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Left: Hardware-accelerated 16:9 live video preview (clicking/pressing OK expands to full screen)
-            Box(
+        val useWideShowcase = isTv || isCompactLandscape || maxWidth >= 540.dp
+
+        if (useWideShowcase) {
+            val cardHeight = when {
+                isTv -> 204.dp
+                isCompactLandscape -> 116.dp
+                else -> 176.dp
+            }
+            val shape = RoundedCornerShape(if (isCompactLandscape) 16.dp else 20.dp)
+
+            Surface(
+                shape = shape,
+                color = Color(0xFF0D121D),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)),
+                tonalElevation = 4.dp,
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(16f / 9f)
-                    .tvFocusHighlight(shape = RoundedCornerShape(10.dp))
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black)
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .tvFocusHighlight(shape = shape)
+                    .clip(shape)
                     .clickable(onClick = onExpand)
-                    .testTag("mini_player_video_preview"),
+                    .testTag("docked_mini_player"),
             ) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            player = exoPlayer
-                            useController = false
-                            isClickable = false
-                            isFocusable = false
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            layoutParams = FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF090D16),
+                                    Color(0xFF131B2C),
+                                    Color(0xFF0E1422),
+                                )
+                            )
+                        )
+                        .padding(if (isCompactLandscape) 6.dp else 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Left: Large crisp 16:9 hardware video stage
+                    Surface(
+                        shape = RoundedCornerShape(if (isCompactLandscape) 11.dp else 14.dp),
+                        color = Color.Black,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(16f / 9f)
+                            .testTag("mini_player_video_preview"),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            InlineLiveVideoSurface(exoPlayer = exoPlayer)
+                            InlineLiveStatusPill(
+                                label = badgeLabel,
+                                color = badgeColor,
+                                showDot = activeCatchUp == null,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp),
+                            )
+                            InlineLiveFeedbackOverlay(
+                                isBuffering = isBuffering,
+                                hasError = hasError,
                             )
                         }
-                    },
-                    update = { view ->
-                        if (view.player !== exoPlayer) {
-                            view.player = exoPlayer
-                        }
-                        view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    },
-                    onRelease = { view ->
-                        view.player = null
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    }
 
-                // Compact top-left live/status pill
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = badgeColor.copy(alpha = 0.92f),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(5.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    Spacer(Modifier.width(if (isCompactLandscape) 14.dp else 20.dp))
+
+                    // Right: Clean editorial live broadcast info (no buttons)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        if (isLiveChannel && activeCatchUp == null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(4.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White),
+                                    .background(badgeColor),
+                            )
+                            Text(
+                                text = if (activeCatchUp != null) badgeLabel else "CANLI YAYIN",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
                             )
                         }
-                        Text(
-                            text = badgeLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.3.sp,
-                            ),
-                            color = Color.White,
-                            maxLines = 1,
-                        )
+
+                        Spacer(Modifier.height(if (isCompactLandscape) 6.dp else 10.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ChannelLogo(
+                                title = channel.title,
+                                logoUrl = channel.logoUrl,
+                                size = if (isCompactLandscape) 24.dp else 28.dp,
+                            )
+                            Text(
+                                text = channel.title,
+                                style = when {
+                                    isTv -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                                    isCompactLandscape -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    else -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                },
+                                color = Color.White,
+                                maxLines = if (isCompactLandscape) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        val detailLine = when {
+                            hasError -> stringResource(R.string.mini_player_error)
+                            activeCatchUp != null -> activeCatchUp.program.title
+                            channel.groupName.isNotBlank() -> channel.groupName
+                            else -> ""
+                        }
+                        if (detailLine.isNotBlank()) {
+                            Spacer(Modifier.height(if (isCompactLandscape) 4.dp else 8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                            ) {
+                                Text(
+                                    text = detailLine,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (hasError) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.82f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                     }
                 }
+            }
+        } else {
+            // Portrait phone: Sleek full-width 16:9 edge-to-edge cinema live preview card (zero buttons)
+            val shape = RoundedCornerShape(18.dp)
+            Surface(
+                shape = shape,
+                color = Color.Black,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .heightIn(max = 216.dp)
+                    .tvFocusHighlight(shape = shape)
+                    .clip(shape)
+                    .clickable(onClick = onExpand)
+                    .testTag("docked_mini_player"),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    InlineLiveVideoSurface(exoPlayer = exoPlayer)
 
-                if (hasError) {
+                    // Subtle top-left live pill
+                    InlineLiveStatusPill(
+                        label = badgeLabel,
+                        color = badgeColor,
+                        showDot = activeCatchUp == null,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp),
+                    )
+
+                    // Subtle bottom scrim with compact logo & channel name
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.62f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                } else if (isBuffering) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.secondary,
-                        strokeWidth = 2.dp,
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color(0xD9070A10),
+                                    )
+                                )
+                            ),
+                    )
+
+                    Row(
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(20.dp),
+                            .fillMaxWidth()
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ChannelLogo(
+                            title = channel.title,
+                            logoUrl = channel.logoUrl,
+                            size = 24.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = channel.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val subtitle = when {
+                                hasError -> stringResource(R.string.mini_player_error)
+                                activeCatchUp != null -> activeCatchUp.program.title
+                                channel.groupName.isNotBlank() -> channel.groupName
+                                else -> ""
+                            }
+                            if (subtitle.isNotBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasError) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    InlineLiveFeedbackOverlay(
+                        isBuffering = isBuffering,
+                        hasError = hasError,
                     )
                 }
             }
+        }
+    }
+}
 
-            Spacer(Modifier.width(12.dp))
-
-            // Middle: Channel info + tap/OK to return to full screen
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .tvFocusHighlight(shape = RoundedCornerShape(10.dp))
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onExpand)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = channel.title,
-                    style = if (isTv) {
-                        MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    } else {
-                        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    },
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+@OptIn(UnstableApi::class)
+@Composable
+private fun InlineLiveVideoSurface(
+    exoPlayer: ExoPlayer,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                player = exoPlayer
+                useController = false
+                isClickable = false
+                isFocusable = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
                 )
-                Spacer(Modifier.height(2.dp))
-                val subtitle = when {
-                    hasError -> stringResource(R.string.mini_player_error)
-                    activeCatchUp != null -> activeCatchUp.program.title
-                    channel.groupName.isNotBlank() -> "${channel.groupName} • ${
-                        if (isPlaying) stringResource(R.string.mini_player_playing)
-                        else stringResource(R.string.mini_player_paused)
-                    }"
-                    isPlaying -> stringResource(R.string.mini_player_playing)
-                    else -> stringResource(R.string.mini_player_paused)
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            }
+        },
+        update = { view ->
+            if (view.player !== exoPlayer) {
+                view.player = exoPlayer
+            }
+            view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        },
+        onRelease = { view ->
+            view.player = null
+        },
+        modifier = modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun InlineLiveStatusPill(
+    label: String,
+    color: Color,
+    showDot: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Color(0xCC090D16),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.72f)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (showDot) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(color),
                 )
-                if (isTv) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.cd_expand_player),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.5.sp,
+                ),
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+    }
+}
 
-            Spacer(Modifier.width(4.dp))
-
-            // Right: D-pad friendly 48dp action buttons (Expand, Play/Pause, Close)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                IconButton(
-                    onClick = onExpand,
-                    modifier = Modifier
-                        .tvFocusHighlight(shape = CircleShape)
-                        .testTag("mini_player_expand"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = stringResource(R.string.cd_expand_player),
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-
-                IconButton(
-                    onClick = onTogglePlayPause,
-                    modifier = Modifier
-                        .tvFocusHighlight(shape = CircleShape)
-                        .testTag("mini_player_play_pause"),
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play_pause),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .tvFocusHighlight(shape = CircleShape)
-                        .testTag("mini_player_close"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cd_close_player),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+@Composable
+private fun InlineLiveFeedbackOverlay(
+    isBuffering: Boolean,
+    hasError: Boolean,
+) {
+    if (hasError) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.62f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    } else if (isBuffering) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.secondary,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(26.dp),
+            )
         }
     }
 }

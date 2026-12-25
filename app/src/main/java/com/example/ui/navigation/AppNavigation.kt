@@ -218,10 +218,18 @@ private fun AuthenticatedAppShell(
     val isTv = rememberIsTelevision()
     val playerChannel = activePlayerChannel
     var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean) -> Unit)?>(null) }
+    val isInVodOrSeriesMenu = !showProfile && !showPlaylists &&
+        (currentTab == AppTab.SERIES || currentTab == AppTab.MOVIES)
 
     LaunchedEffect(playerChannel == null) {
         if (playerChannel == null) {
             dockedMiniPlayer = null
+        }
+    }
+
+    LaunchedEffect(isInVodOrSeriesMenu, isPlayerMinimized) {
+        if (isInVodOrSeriesMenu && isPlayerMinimized) {
+            viewModel.closePlayer()
         }
     }
 
@@ -417,7 +425,12 @@ private fun AuthenticatedAppShell(
                             ),
                     ) {
                         val inlineMiniPlayer = dockedMiniPlayer
-                        if (playerChannel != null && isPlayerMinimized && inlineMiniPlayer != null) {
+                        if (playerChannel != null &&
+                            playerChannel.parsedType == StreamContentType.LIVE &&
+                            isPlayerMinimized &&
+                            !isInVodOrSeriesMenu &&
+                            inlineMiniPlayer != null
+                        ) {
                             inlineMiniPlayer(isCompactLandscape)
                         }
 

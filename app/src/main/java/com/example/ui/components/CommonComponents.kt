@@ -84,17 +84,18 @@ private fun posterGradientPair(title: String): Pair<Color, Color> {
 fun ChannelLogo(
     title: String,
     logoUrl: String,
-    size: Dp = 52.dp,
+    size: Dp = 30.dp,
     modifier: Modifier = Modifier,
 ) {
     val pair = posterGradientPair(title)
-    val shape = RoundedCornerShape(14.dp)
+    val corner = (size * 0.25f).coerceIn(6.dp, 10.dp)
+    val shape = RoundedCornerShape(corner)
     val context = LocalContext.current
     val request = remember(context, logoUrl) {
         if (logoUrl.isBlank()) null else {
             ImageRequest.Builder(context)
                 .data(logoUrl)
-                .size(144, 144)
+                .size(96, 96)
                 .crossfade(false)
                 .build()
         }
@@ -109,7 +110,11 @@ fun ChannelLogo(
     ) {
         Text(
             text = FormatUtils.initials(title),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = if (size <= 32.dp) {
+                MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+            } else {
+                MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+            },
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )
@@ -550,10 +555,10 @@ fun ChannelCard(
                     ChannelLogo(
                         title = channel.title,
                         logoUrl = channel.logoUrl,
-                        size = 52.dp,
+                        size = 30.dp,
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = channel.title,
@@ -901,11 +906,11 @@ fun LiveChannelGridCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(if (compact) 13.dp else 16.dp)
+    val shape = RoundedCornerShape(if (compact) 11.dp else 13.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .tvFocusHighlight(shape = shape, focusedScale = 1.03f)
+            .tvFocusHighlight(shape = shape)
             .clip(shape)
             .clickable(onClick = onPlay)
             .testTag("live_grid_card_${channel.id}"),
@@ -913,81 +918,81 @@ fun LiveChannelGridCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(if (compact) 9.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+                .padding(
+                    start = if (compact) 8.dp else 10.dp,
+                    end = 4.dp,
+                    top = if (compact) 6.dp else 8.dp,
+                    bottom = if (compact) 6.dp else 8.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            ChannelLogo(
+                title = channel.title,
+                logoUrl = channel.logoUrl,
+                size = if (compact) 24.dp else 28.dp,
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                ChannelLogo(
-                    title = channel.title,
-                    logoUrl = channel.logoUrl,
-                    size = if (compact) 34.dp else 44.dp,
+                Text(
+                    text = channel.title,
+                    style = if (compact) {
+                        MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    } else {
+                        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(LivePulseRed),
+                    )
+                    Text(
+                        text = channel.groupName.ifBlank { stringResource(R.string.live_badge) },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     if (channel.tvArchive) {
                         CatchUpBadge(
                             archiveDays = channel.tvArchiveDuration,
                             compact = true,
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(if (compact) 28.dp else 32.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onToggleFavorite)
-                            .testTag("live_grid_fav_${channel.id}"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = stringResource(R.string.cd_favorite),
-                            tint = if (channel.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(if (compact) 17.dp else 19.dp),
-                        )
-                    }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)) {
-                Text(
-                    text = channel.title,
-                    style = if (compact) {
-                        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                    } else {
-                        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    },
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (compact) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    minLines = if (compact) 1 else 2,
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleFavorite)
+                    .testTag("live_grid_fav_${channel.id}"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = stringResource(R.string.cd_favorite),
+                    tint = if (channel.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    StreamTypeBadge(type = StreamContentType.LIVE)
-                    if (channel.groupName.isNotBlank()) {
-                        Text(
-                            text = channel.groupName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
             }
         }
     }

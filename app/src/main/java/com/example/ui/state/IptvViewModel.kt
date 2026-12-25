@@ -738,8 +738,11 @@ class IptvViewModel(
     }
 
     fun minimizePlayer() {
-        if (_activePlayerChannel.value != null) {
+        val active = _activePlayerChannel.value ?: return
+        if (active.parsedType == StreamContentType.LIVE) {
             _isPlayerMinimized.value = true
+        } else {
+            closePlayer()
         }
     }
 

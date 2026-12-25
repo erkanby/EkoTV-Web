@@ -167,7 +167,7 @@ internal fun EpgTimelinePanel(
                         ChannelLogo(
                             title = channel.title,
                             logoUrl = channel.logoUrl,
-                            size = 40.dp,
+                            size = 30.dp,
                         )
                     } else {
                         Icon(

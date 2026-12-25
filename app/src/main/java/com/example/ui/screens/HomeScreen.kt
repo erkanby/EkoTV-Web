@@ -558,7 +558,7 @@ private fun RemoveRecentConfirmDialog(
                             ChannelLogo(
                                 title = targetItem.title,
                                 logoUrl = targetItem.logoUrl,
-                                size = 46.dp,
+                                size = 32.dp,
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -784,7 +784,7 @@ private fun ContinueWatchingHeroCard(
                         ChannelLogo(
                             title = syncState.channelTitle,
                             logoUrl = syncState.logoUrl,
-                            size = 58.dp,
+                            size = 34.dp,
                         )
                     }
                     Spacer(Modifier.width(14.dp))
@@ -894,9 +894,9 @@ private fun RecentLiveCard(
     val haptic = LocalHapticFeedback.current
     Surface(
         modifier = Modifier
-            .width(184.dp)
-            .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
+            .width(168.dp)
+            .tvFocusHighlight(shape = RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -905,17 +905,17 @@ private fun RecentLiveCard(
                 },
             )
             .testTag("recent_live_card_${channel.id}"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                ChannelLogo(title = channel.title, logoUrl = channel.logoUrl, size = 44.dp)
+                ChannelLogo(title = channel.title, logoUrl = channel.logoUrl, size = 28.dp)
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -926,7 +926,7 @@ private fun RecentLiveCard(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = channel.title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
