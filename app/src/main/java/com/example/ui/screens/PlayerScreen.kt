@@ -109,16 +109,15 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
-import androidx.media3.common.audio.ChannelMixingAudioProcessor
-import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -356,23 +355,17 @@ fun PlayerScreen(
         DefaultBandwidthMeter.Builder(context).build()
     }
 
-    val exoPlayer = remember(context, trackSelector, bandwidthMeter, audioManager, isTv) {
-        // Explicit constant-power multichannel (3..8ch) -> 2ch stereo downmix processor so
-        // 5.1/7.1 AC3/E-AC3/AAC streams always reach AudioTrack & Bluetooth A2DP as pure stereo PCM.
-        val stereoDownmixProcessor = buildStereoDownmixProcessor()
+    val exoPlayer = remember(context, trackSelector, bandwidthMeter, isTv) {
+        // Safe passthrough for 1ch/2ch/non-PCM16, constant-power downmix for 3..8ch (5.1/7.1) -> 2ch stereo PCM.
+        val stereoDownmixProcessor = SafeStereoDownmixAudioProcessor()
 
         val renderersFactory = object : DefaultRenderersFactory(context) {
-            @Suppress("DEPRECATION")
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
-                // Use no-arg Builder with explicit DEFAULT_AUDIO_CAPABILITIES (16-bit stereo PCM)
-                // so Android TV's HDMI AudioCapabilitiesReceiver cannot re-enable AC3/E-AC3/DTS
-                // passthrough over Bluetooth A2DP headphones, which causes 2-3s silent dropouts.
-                return DefaultAudioSink.Builder()
-                    .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                return DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(stereoDownmixProcessor))
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(false)
@@ -423,7 +416,6 @@ fun PlayerScreen(
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(!isTv)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
                 volume = 1f
@@ -431,13 +423,10 @@ fun PlayerScreen(
             }
     }
 
-    // Dynamically enforce 2-channel stereo preference and clear stale BT SCO mode on route changes
+    // Dynamically enforce 2-channel stereo preference on Bluetooth/wireless route changes
     DisposableEffect(audioManager, trackSelector) {
         fun syncWirelessAudioState() {
             val wireless = isWirelessAudioOutputActive(audioManager)
-            if (wireless && audioManager.mode != AudioManager.MODE_NORMAL) {
-                runCatching { audioManager.mode = AudioManager.MODE_NORMAL }
-            }
             trackSelector.setParameters(
                 trackSelector.buildUponParameters()
                     .setMaxAudioChannelCount(if (wireless) 2 else Int.MAX_VALUE)
@@ -646,11 +635,14 @@ fun PlayerScreen(
         }
         val mediaItem = MediaItem.fromUri(activePlaybackUrl)
         exoPlayer.setMediaItem(mediaItem)
-        if (!isCatchUp && autoResume && channel.positionMs > 3_000L && channel.parsedType == StreamContentType.VOD) {
-            exoPlayer.seekTo(channel.positionMs)
-            resumedOnceForId = channel.id
-        } else {
-            resumedOnceForId = channel.id
+        resumedOnceForId = channel.id
+        if (channel.parsedType == StreamContentType.VOD && !isCatchUp) {
+            if (autoResume && channel.positionMs > 3_000L) {
+                exoPlayer.seekTo(channel.positionMs)
+            } else {
+                exoPlayer.seekTo(0L)
+            }
+        } else if (isCatchUp) {
             exoPlayer.seekTo(0L)
         }
         exoPlayer.prepare()
@@ -787,6 +779,7 @@ fun PlayerScreen(
 
     // ExoPlayer listener + lifecycle & keep-screen-on management
     DisposableEffect(exoPlayer, lifecycleOwner) {
+        var lastAudioRecoveryElapsedMs = 0L
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
@@ -857,17 +850,18 @@ fun PlayerScreen(
                     useCatchUpFallbackUrl = true
                     return
                 }
-                if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
-                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
-                ) {
-                    // Recover transparently from transient Bluetooth A2DP AudioTrack route hiccups
-                    val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    exoPlayer.prepare()
-                    if (currentChannel.parsedType == StreamContentType.VOD && resumePos > 0L) {
-                        exoPlayer.seekTo(resumePos)
+                if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAudioRecoveryElapsedMs > 8_000L) {
+                        lastAudioRecoveryElapsedMs = now
+                        val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        exoPlayer.prepare()
+                        if (currentChannel.parsedType == StreamContentType.VOD && resumePos > 0L) {
+                            exoPlayer.seekTo(resumePos)
+                        }
+                        exoPlayer.playWhenReady = true
+                        return
                     }
-                    exoPlayer.playWhenReady = true
-                    return
                 }
                 isBuffering = false
                 showControls = false
@@ -886,26 +880,7 @@ fun PlayerScreen(
                 }
             }
         }
-        var lastAudioRecoveryElapsedMs = 0L
-        val analyticsListener = object : AnalyticsListener {
-            override fun onAudioSinkError(
-                eventTime: AnalyticsListener.EventTime,
-                audioSinkError: Exception,
-            ) {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastAudioRecoveryElapsedMs > 4_000L) {
-                    lastAudioRecoveryElapsedMs = now
-                    val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    exoPlayer.prepare()
-                    if (currentChannel.parsedType == StreamContentType.VOD && resumePos > 0L) {
-                        exoPlayer.seekTo(resumePos)
-                    }
-                    exoPlayer.playWhenReady = true
-                }
-            }
-        }
         exoPlayer.addListener(listener)
-        exoPlayer.addAnalyticsListener(analyticsListener)
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
@@ -923,7 +898,6 @@ fun PlayerScreen(
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-            exoPlayer.removeAnalyticsListener(analyticsListener)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1873,95 +1847,91 @@ fun PlayerScreen(
 }
 
 @OptIn(UnstableApi::class)
-private fun buildStereoDownmixProcessor(): ChannelMixingAudioProcessor {
-    return ChannelMixingAudioProcessor().apply {
-        // 3.0 (L, R, C) -> Stereo
-        putChannelMixingMatrix(
-            ChannelMixingMatrix(
-                3,
-                2,
-                floatArrayOf(
-                    0.70f, 0.00f,
-                    0.00f, 0.70f,
-                    0.50f, 0.50f,
-                ),
-            )
+internal class SafeStereoDownmixAudioProcessor : BaseAudioProcessor() {
+    private var pendingChannels: Int = 0
+    private var activeChannels: Int = 0
+    private var leftGains: FloatArray = FloatArray(0)
+    private var rightGains: FloatArray = FloatArray(0)
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        // Never reject mono (1ch), stereo (2ch), float, or exotic encodings — pass straight through!
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount !in 3..8) {
+            pendingChannels = 0
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        pendingChannels = inputAudioFormat.channelCount
+        return AudioProcessor.AudioFormat(
+            inputAudioFormat.sampleRate,
+            2,
+            C.ENCODING_PCM_16BIT,
         )
-        // 4.0 (FL, FR, BL, BR) -> Stereo
-        putChannelMixingMatrix(
-            ChannelMixingMatrix(
-                4,
-                2,
-                floatArrayOf(
-                    0.65f, 0.00f,
-                    0.00f, 0.65f,
-                    0.46f, 0.00f,
-                    0.00f, 0.46f,
-                ),
-            )
-        )
-        // 5.0 (FL, FR, C, BL, BR) -> Stereo
-        putChannelMixingMatrix(
-            ChannelMixingMatrix(
-                5,
-                2,
-                floatArrayOf(
-                    0.60f, 0.00f,
-                    0.00f, 0.60f,
-                    0.42f, 0.42f,
-                    0.42f, 0.00f,
-                    0.00f, 0.42f,
-                ),
-            )
-        )
-        // 5.1 (FL, FR, C, LFE, BL, BR) -> Stereo
-        putChannelMixingMatrix(
-            ChannelMixingMatrix(
-                6,
-                2,
-                floatArrayOf(
-                    0.55f, 0.00f,
-                    0.00f, 0.55f,
-                    0.39f, 0.39f,
-                    0.22f, 0.22f,
-                    0.39f, 0.00f,
-                    0.00f, 0.39f,
-                ),
-            )
-        )
-        // 6.1 (FL, FR, C, LFE, BC, SL, SR) -> Stereo
-        putChannelMixingMatrix(
-            ChannelMixingMatrix(
-                7,
-                2,
-                floatArrayOf(
-                    0.50f, 0.00f,
-                    0.00f, 0.50f,
-                    0.35f, 0.35f,
-                    0.20f, 0.20f,
-                    0.25f, 0.25f,
-                    0.35f, 0.00f,
-                    0.00f, 0.35f,
-                ),
-            )
-        )
-        // 7.1 (FL, FR, C, LFE, BL, BR, SL, SR) -> Stereo
-        putChannelMixingMatrix(
-            ChannelMixingMatrix(
-                8,
-                2,
-                floatArrayOf(
-                    0.48f, 0.00f,
-                    0.00f, 0.48f,
-                    0.34f, 0.34f,
-                    0.20f, 0.20f,
-                    0.34f, 0.00f,
-                    0.00f, 0.34f,
-                    0.34f, 0.00f,
-                    0.00f, 0.34f,
-                ),
-            )
-        )
+    }
+
+    override fun onFlush() {
+        activeChannels = pendingChannels
+        if (activeChannels in 3..8) {
+            val (l, r) = gainsForChannels(activeChannels)
+            leftGains = l
+            rightGains = r
+        } else {
+            leftGains = FloatArray(0)
+            rightGains = FloatArray(0)
+        }
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val chCount = activeChannels
+        if (chCount !in 3..8) {
+            inputBuffer.position(inputBuffer.limit())
+            return
+        }
+        val remaining = inputBuffer.remaining()
+        val frameBytes = chCount * 2
+        val frameCount = remaining / frameBytes
+        if (frameCount <= 0) return
+
+        val outputBuffer = replaceOutputBuffer(frameCount * 4)
+        val lGains = leftGains
+        val rGains = rightGains
+        var pos = inputBuffer.position()
+        for (f in 0 until frameCount) {
+            var leftAcc = 0f
+            var rightAcc = 0f
+            for (c in 0 until chCount) {
+                val sample = inputBuffer.getShort(pos + c * 2).toFloat()
+                leftAcc += sample * lGains[c]
+                rightAcc += sample * rGains[c]
+            }
+            pos += frameBytes
+            val lShort = leftAcc.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            val rShort = rightAcc.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            outputBuffer.putShort(lShort)
+            outputBuffer.putShort(rShort)
+        }
+        inputBuffer.position(pos)
+        outputBuffer.flip()
+    }
+
+    override fun onReset() {
+        pendingChannels = 0
+        activeChannels = 0
+        leftGains = FloatArray(0)
+        rightGains = FloatArray(0)
+    }
+
+    private fun gainsForChannels(channels: Int): Pair<FloatArray, FloatArray> = when (channels) {
+        // 3.0 (L, R, C)
+        3 -> floatArrayOf(0.70f, 0.00f, 0.50f) to floatArrayOf(0.00f, 0.70f, 0.50f)
+        // 4.0 (FL, FR, BL, BR)
+        4 -> floatArrayOf(0.65f, 0.00f, 0.46f, 0.00f) to floatArrayOf(0.00f, 0.65f, 0.00f, 0.46f)
+        // 5.0 (FL, FR, C, BL, BR)
+        5 -> floatArrayOf(0.60f, 0.00f, 0.42f, 0.42f, 0.00f) to floatArrayOf(0.00f, 0.60f, 0.42f, 0.00f, 0.42f)
+        // 5.1 (FL, FR, C, LFE, BL, BR)
+        6 -> floatArrayOf(0.55f, 0.00f, 0.39f, 0.22f, 0.39f, 0.00f) to floatArrayOf(0.00f, 0.55f, 0.39f, 0.22f, 0.00f, 0.39f)
+        // 6.1 (FL, FR, C, LFE, BC, SL, SR)
+        7 -> floatArrayOf(0.50f, 0.00f, 0.35f, 0.20f, 0.25f, 0.35f, 0.00f) to floatArrayOf(0.00f, 0.50f, 0.35f, 0.20f, 0.25f, 0.00f, 0.35f)
+        // 7.1 (FL, FR, C, LFE, BL, BR, SL, SR)
+        else -> floatArrayOf(0.48f, 0.00f, 0.34f, 0.20f, 0.34f, 0.00f, 0.34f, 0.00f) to floatArrayOf(0.00f, 0.48f, 0.34f, 0.20f, 0.00f, 0.34f, 0.00f, 0.34f)
     }
 }
 

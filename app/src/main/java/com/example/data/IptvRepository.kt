@@ -828,47 +828,49 @@ class IptvRepository(
                 ).await()
             }
 
-            val syncRef = syncStateDoc(uid)
-            path = syncRef.path
-            val syncSnap = syncRef.get().await()
-            if (syncSnap.exists()) {
-                syncRef.update(
-                    mapOf(
-                        "channelId" to safeChannelId,
-                        "playlistId" to safePlaylistId,
-                        "channelTitle" to safeTitle,
-                        "groupName" to safeGroup,
-                        "streamUrl" to safeUrl,
-                        "logoUrl" to safeLogo,
-                        "contentType" to resolvedType.raw,
-                        "rating" to safeRating,
-                        "releaseYear" to safeYear,
-                        "positionMs" to safePosition,
-                        "durationMs" to safeDuration,
-                        "deviceName" to safeDevice,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                ).await()
-            } else {
-                syncRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "channelId" to safeChannelId,
-                        "playlistId" to safePlaylistId,
-                        "channelTitle" to safeTitle,
-                        "groupName" to safeGroup,
-                        "streamUrl" to safeUrl,
-                        "logoUrl" to safeLogo,
-                        "contentType" to resolvedType.raw,
-                        "rating" to safeRating,
-                        "releaseYear" to safeYear,
-                        "positionMs" to safePosition,
-                        "durationMs" to safeDuration,
-                        "deviceName" to safeDevice,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                ).await()
+            if (resolvedType != StreamContentType.LIVE) {
+                val syncRef = syncStateDoc(uid)
+                path = syncRef.path
+                val syncSnap = syncRef.get().await()
+                if (syncSnap.exists()) {
+                    syncRef.update(
+                        mapOf(
+                            "channelId" to safeChannelId,
+                            "playlistId" to safePlaylistId,
+                            "channelTitle" to safeTitle,
+                            "groupName" to safeGroup,
+                            "streamUrl" to safeUrl,
+                            "logoUrl" to safeLogo,
+                            "contentType" to resolvedType.raw,
+                            "rating" to safeRating,
+                            "releaseYear" to safeYear,
+                            "positionMs" to safePosition,
+                            "durationMs" to safeDuration,
+                            "deviceName" to safeDevice,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                } else {
+                    syncRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "channelId" to safeChannelId,
+                            "playlistId" to safePlaylistId,
+                            "channelTitle" to safeTitle,
+                            "groupName" to safeGroup,
+                            "streamUrl" to safeUrl,
+                            "logoUrl" to safeLogo,
+                            "contentType" to resolvedType.raw,
+                            "rating" to safeRating,
+                            "releaseYear" to safeYear,
+                            "positionMs" to safePosition,
+                            "durationMs" to safeDuration,
+                            "deviceName" to safeDevice,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }
             }
 
             Result.success(Unit)

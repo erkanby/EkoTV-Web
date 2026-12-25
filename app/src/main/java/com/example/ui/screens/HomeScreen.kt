@@ -170,8 +170,16 @@ fun HomeScreen(
             .take(12)
     }
 
+    val resumableSyncState = remember(syncState, liveStreamUrls) {
+        syncState?.takeUnless { state ->
+            state.parsedType == StreamContentType.LIVE ||
+                state.streamUrl in liveStreamUrls ||
+                state.streamUrl.contains("/live/", ignoreCase = true)
+        }
+    }
+
     val hasAnyRecent = recentLiveTv.isNotEmpty() || recentSeries.isNotEmpty() || recentMovies.isNotEmpty()
-    val hasAnyContent = allChannels.isNotEmpty() || isCatalogSyncing || syncState != null
+    val hasAnyContent = allChannels.isNotEmpty() || isCatalogSyncing || resumableSyncState != null
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -274,13 +282,13 @@ fun HomeScreen(
                 }
             }
 
-            // Continue Watching Hero Card
-            if (syncState != null) {
+            // Continue Watching Hero Card (Movies & Series only; Live TV opens directly)
+            if (resumableSyncState != null) {
                 item(key = "home_continue_hero") {
                     ContinueWatchingHeroCard(
-                        syncState = syncState,
-                        onResume = { onSelectChannel(syncState.toChannelItem()) },
-                        onLongClick = { pendingRemoveTarget = syncState.toChannelItem() to true },
+                        syncState = resumableSyncState,
+                        onResume = { onSelectChannel(resumableSyncState.toChannelItem()) },
+                        onLongClick = { pendingRemoveTarget = resumableSyncState.toChannelItem() to true },
                     )
                 }
             }

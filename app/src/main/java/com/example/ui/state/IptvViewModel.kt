@@ -779,7 +779,8 @@ class IptvViewModel(
         val matched = currentList.firstOrNull { it.id == channel.id || it.streamUrl == channel.streamUrl }
         val latestSync = syncState.value
         val candidate = matched ?: channel
-        val resolvedPosition = if (forceFromStart) {
+        val isLiveTarget = channel.parsedType == StreamContentType.LIVE || candidate.parsedType == StreamContentType.LIVE
+        val resolvedPosition = if (forceFromStart || isLiveTarget) {
             0L
         } else {
             when {
@@ -788,10 +789,14 @@ class IptvViewModel(
                 else -> 0L
             }
         }
-        val resolvedDuration = when {
-            candidate.durationMs > 0L -> candidate.durationMs
-            latestSync != null && latestSync.streamUrl == candidate.streamUrl -> latestSync.durationMs
-            else -> 0L
+        val resolvedDuration = if (isLiveTarget) {
+            0L
+        } else {
+            when {
+                candidate.durationMs > 0L -> candidate.durationMs
+                latestSync != null && latestSync.streamUrl == candidate.streamUrl -> latestSync.durationMs
+                else -> 0L
+            }
         }
         val enriched = enrichChannelFromCatalog(
             candidate.copy(
