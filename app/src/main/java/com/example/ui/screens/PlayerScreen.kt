@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -90,6 +91,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -193,6 +196,17 @@ fun PlayerScreen(
     var showChannelDrawer by remember { mutableStateOf(false) }
     var showTimeJumpDialog by remember { mutableStateOf(false) }
     var useCatchUpFallbackUrl by remember(activeCatchUp) { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val hostView = LocalView.current
+
+    // Never allow a stray soft keyboard from Search/other tabs to appear over the player or its drawers
+    LaunchedEffect(isMinimized, showChannelDrawer, showEpgDrawer, showTimeJumpDialog, channel.id) {
+        if (!isMinimized) {
+            keyboardController?.hide()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(hostView.windowToken, 0)
+        }
+    }
 
     // Portrait mobile Live TV shows docked 16:9 video on top + unified EPG list underneath
     val showDockedEpgLayout = isLiveChannel && !isTv && !isLandscape && !isFullscreenRequested

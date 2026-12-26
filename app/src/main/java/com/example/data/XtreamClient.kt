@@ -4,6 +4,8 @@ import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -13,6 +15,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
+import java.util.Collections
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -38,9 +41,9 @@ object XtreamClient {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -188,43 +191,78 @@ object XtreamClient {
         val base = normalizeServerUrl(creds.serverUrl)
         val u = creds.username.trim()
         val p = creds.password.trim()
-        val allItems = mutableListOf<ParsedChannel>()
-        val warnings = mutableListOf<String>()
+        val warnings = Collections.synchronizedList(mutableListOf<String>())
 
         val authCheck = authenticate(creds)
         if (authCheck.isFailure) {
             return Result.failure(authCheck.exceptionOrNull()!!)
         }
 
-        val liveCategories = if (includeLive) {
-            val rawCats = fetchCategories(creds, "get_live_categories", StreamContentType.LIVE, warnings, "Canlı TV kategorileri")
-            val (items, resolvedCats) = fetchLiveStreams(base, u, p, creds, rawCats, warnings)
-            allItems.addAll(items)
-            resolvedCats
-        } else {
-            emptyList()
+        val (livePair, vodPair, seriesPair) = coroutineScope {
+            val liveDeferred = if (includeLive) {
+                async {
+                    val rawCats = fetchCategories(
+                        creds,
+                        "get_live_categories",
+                        StreamContentType.LIVE,
+                        warnings,
+                        "Canlı TV kategorileri",
+                    )
+                    fetchLiveStreams(base, u, p, creds, rawCats, warnings)
+                }
+            } else {
+                null
+            }
+
+            val vodDeferred = if (includeVod) {
+                async {
+                    val rawCats = fetchCategories(
+                        creds,
+                        "get_vod_categories",
+                        StreamContentType.VOD,
+                        warnings,
+                        "Film kategorileri",
+                    )
+                    fetchVodStreams(base, u, p, creds, rawCats, warnings)
+                }
+            } else {
+                null
+            }
+
+            val seriesDeferred = if (includeSeries) {
+                async {
+                    val rawCats = fetchCategories(
+                        creds,
+                        "get_series_categories",
+                        StreamContentType.SERIES,
+                        warnings,
+                        "Dizi kategorileri",
+                    )
+                    fetchSeriesList(base, u, p, creds, rawCats, warnings)
+                }
+            } else {
+                null
+            }
+
+            Triple(
+                liveDeferred?.await() ?: (emptyList<ParsedChannel>() to emptyList<XtreamCategory>()),
+                vodDeferred?.await() ?: (emptyList<ParsedChannel>() to emptyList<XtreamCategory>()),
+                seriesDeferred?.await() ?: (emptyList<ParsedChannel>() to emptyList<XtreamCategory>()),
+            )
         }
 
-        val vodCategories = if (includeVod) {
-            val rawCats = fetchCategories(creds, "get_vod_categories", StreamContentType.VOD, warnings, "Film kategorileri")
-            val (items, resolvedCats) = fetchVodStreams(base, u, p, creds, rawCats, warnings)
-            allItems.addAll(items)
-            resolvedCats
-        } else {
-            emptyList()
+        val (liveItems, liveCategories) = livePair
+        val (vodItems, vodCategories) = vodPair
+        val (seriesItems, seriesCategories) = seriesPair
+        val allItems = ArrayList<ParsedChannel>(liveItems.size + vodItems.size + seriesItems.size).apply {
+            addAll(liveItems)
+            addAll(vodItems)
+            addAll(seriesItems)
         }
-
-        val seriesCategories = if (includeSeries) {
-            val rawCats = fetchCategories(creds, "get_series_categories", StreamContentType.SERIES, warnings, "Dizi kategorileri")
-            val (items, resolvedCats) = fetchSeriesList(base, u, p, creds, rawCats, warnings)
-            allItems.addAll(items)
-            resolvedCats
-        } else {
-            emptyList()
-        }
+        val warningsSnapshot = synchronized(warnings) { warnings.toList() }
 
         if (allItems.isEmpty()) {
-            val detail = if (warnings.isNotEmpty()) " (${warnings.joinToString("; ")})" else ""
+            val detail = if (warningsSnapshot.isNotEmpty()) " (${warningsSnapshot.joinToString("; ")})" else ""
             return Result.failure(IllegalStateException("Seçilen bölümlerde içerik bulunamadı$detail."))
         }
 
@@ -236,7 +274,7 @@ object XtreamClient {
                 seriesCategories = seriesCategories,
                 items = allItems,
                 fetchedAtMs = System.currentTimeMillis(),
-                warnings = warnings,
+                warnings = warningsSnapshot,
             )
         )
     }

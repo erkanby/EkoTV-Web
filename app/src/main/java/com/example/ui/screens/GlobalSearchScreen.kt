@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -49,10 +51,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -103,12 +109,34 @@ fun GlobalSearchScreen(
     onToggleFavorite: (ChannelItem) -> Unit,
     onOpenPlaylists: () -> Unit,
     onOpenProfile: () -> Unit,
+    isOverlayOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedTypeRaw by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedFilter = selectedTypeRaw?.let { StreamContentType.fromRaw(it) }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    val dismissKeyboard: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    LaunchedEffect(isOverlayOpen) {
+        if (isOverlayOpen) {
+            dismissKeyboard()
+        }
+    }
+
+    val safeSelectChannel: (ChannelItem) -> Unit = { selected ->
+        dismissKeyboard()
+        onSelectChannel(selected)
+    }
 
     val playlists = (playlistsState as? UiState.Success)?.data.orEmpty()
     val cloudChannels = (channelsState as? UiState.Success)?.data.orEmpty()
@@ -162,8 +190,9 @@ fun GlobalSearchScreen(
         isSearching = false
     }
 
-    if (query.isNotEmpty()) {
+    if (query.isNotEmpty() && !isOverlayOpen) {
         BackHandler {
+            dismissKeyboard()
             query = ""
         }
     }
@@ -254,7 +283,9 @@ fun GlobalSearchScreen(
             item(key = "search_input") {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { if (!isOverlayOpen) query = it },
+                    enabled = !isOverlayOpen,
+                    readOnly = isOverlayOpen,
                     placeholder = { Text(stringResource(R.string.global_search_hint)) },
                     leadingIcon = {
                         Icon(
@@ -277,7 +308,10 @@ fun GlobalSearchScreen(
                             query.isNotEmpty() -> {
                                 IconButton(
                                     onClick = { query = "" },
-                                    modifier = Modifier.testTag("global_search_clear_button"),
+                                    enabled = !isOverlayOpen,
+                                    modifier = Modifier
+                                        .focusProperties { canFocus = !isOverlayOpen }
+                                        .testTag("global_search_clear_button"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Clear,
@@ -290,9 +324,10 @@ fun GlobalSearchScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                    keyboardActions = KeyboardActions(onSearch = { dismissKeyboard() }),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusProperties { canFocus = !isOverlayOpen }
                         .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
                         .testTag("global_search_input"),
                 )
@@ -413,7 +448,8 @@ fun GlobalSearchScreen(
                         itemsList = liveVisible,
                         cols = liveCols,
                         compact = isCompactLandscape,
-                        onSelectChannel = onSelectChannel,
+                        canFocus = !isOverlayOpen,
+                        onSelectChannel = safeSelectChannel,
                         onToggleFavorite = onToggleFavorite,
                     )
                 }
@@ -433,7 +469,8 @@ fun GlobalSearchScreen(
                         prefix = "series",
                         itemsList = seriesVisible,
                         cols = posterCols,
-                        onSelectChannel = onSelectChannel,
+                        canFocus = !isOverlayOpen,
+                        onSelectChannel = safeSelectChannel,
                         onToggleFavorite = onToggleFavorite,
                     )
                 }
@@ -453,7 +490,8 @@ fun GlobalSearchScreen(
                         prefix = "movies",
                         itemsList = moviesVisible,
                         cols = posterCols,
-                        onSelectChannel = onSelectChannel,
+                        canFocus = !isOverlayOpen,
+                        onSelectChannel = safeSelectChannel,
                         onToggleFavorite = onToggleFavorite,
                     )
                 }
@@ -492,8 +530,8 @@ private fun searchAcrossCatalogs(
             groupName = p.groupName,
             playlistId = playlistId,
             externalId = overlay.externalId.ifBlank { p.externalId },
-            tvArchive = overlay.tvArchive || p.tvArchive,
-            tvArchiveDuration = maxOf(overlay.tvArchiveDuration, p.tvArchiveDuration),
+            tvArchive = p.tvArchive,
+            tvArchiveDuration = p.tvArchiveDuration,
             epgChannelId = overlay.epgChannelId.ifBlank { p.epgChannelId },
         ) ?: ChannelItem(
             id = M3uParser.channelDocId(p.streamUrl),
@@ -789,6 +827,7 @@ private fun LazyListScope.searchLiveGridItems(
     itemsList: List<ChannelItem>,
     cols: Int,
     compact: Boolean,
+    canFocus: Boolean,
     onSelectChannel: (ChannelItem) -> Unit,
     onToggleFavorite: (ChannelItem) -> Unit,
 ) {
@@ -815,7 +854,9 @@ private fun LazyListScope.searchLiveGridItems(
                     },
                     onToggleFavorite = { onToggleFavorite(channel) },
                     compact = compact,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusProperties { this.canFocus = canFocus },
                 )
             }
             repeat(cols - rowItems.size) {
@@ -829,6 +870,7 @@ private fun LazyListScope.searchPosterGridItems(
     prefix: String,
     itemsList: List<ChannelItem>,
     cols: Int,
+    canFocus: Boolean,
     onSelectChannel: (ChannelItem) -> Unit,
     onToggleFavorite: (ChannelItem) -> Unit,
 ) {
@@ -846,7 +888,9 @@ private fun LazyListScope.searchPosterGridItems(
                     channel = channel,
                     onClick = { onSelectChannel(channel) },
                     onToggleFavorite = { onToggleFavorite(channel) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusProperties { this.canFocus = canFocus },
                 )
             }
             repeat(cols - rowItems.size) {

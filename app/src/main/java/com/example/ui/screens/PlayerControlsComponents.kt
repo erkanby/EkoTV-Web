@@ -906,19 +906,6 @@ internal fun PlayerBottomDock(
                             )
                         }
 
-                        if (videoQualityText.isNotBlank()) {
-                            VideoQualityPill(
-                                qualityText = if (isDockedSplitMode) {
-                                    videoQualityText
-                                        .replace(" • ", "·")
-                                        .replace(" FPS", "fps")
-                                } else {
-                                    videoQualityText
-                                },
-                                modifier = Modifier.testTag("player_quality_pill"),
-                            )
-                        }
-
                         if (isCatchUpActive && onReturnToLive != null) {
                             val returnInteraction = remember { MutableInteractionSource() }
                             val returnFocused by returnInteraction.collectIsFocusedAsState()
@@ -980,6 +967,19 @@ internal fun PlayerBottomDock(
                                 modifier = Modifier.testTag("player_playback_speed_button"),
                             )
                         }
+                    }
+
+                    if (videoQualityText.isNotBlank()) {
+                        VideoQualityPill(
+                            qualityText = if (isDockedSplitMode) {
+                                videoQualityText
+                                    .replace(" • ", "·")
+                                    .replace(" FPS", "fps")
+                            } else {
+                                videoQualityText
+                            },
+                            modifier = Modifier.testTag("player_quality_pill"),
+                        )
                     }
 
                     if (activeAudioCodec.isNotBlank() && (isTv || (isLandscape && !isDockedSplitMode))) {
@@ -1492,25 +1492,19 @@ internal fun NetworkSpeedPill(
 internal fun PlayerBufferingOverlay(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(50),
         color = GlassSurfaceDock,
         border = BorderStroke(1.dp, GlassBorderLight),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Box(
+            modifier = Modifier.padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
             CircularProgressIndicator(
                 color = MaterialTheme.colorScheme.secondary,
-                trackColor = Color.White.copy(alpha = 0.14f),
+                trackColor = Color.White.copy(alpha = 0.16f),
                 strokeWidth = 3.dp,
-                modifier = Modifier.size(36.dp),
-            )
-            Text(
-                text = stringResource(R.string.player_connecting),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = Color.White.copy(alpha = 0.88f),
+                modifier = Modifier.size(34.dp),
             )
         }
     }

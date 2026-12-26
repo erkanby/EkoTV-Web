@@ -518,6 +518,8 @@ class IptvViewModel(
         }
     }
 
+    private val silentRefreshingIds = mutableSetOf<String>()
+
     private fun loadCatalogCacheFirst(playlist: Playlist) {
         viewModelScope.launch {
             val cached = repository.loadCachedXtreamCatalog(playlist.id)
@@ -525,23 +527,39 @@ class IptvViewModel(
                 _xtreamCatalogs.update { it + (playlist.id to cached) }
                 _catalogErrors.update { it - playlist.id }
                 if (cached.schemaVersion < XtreamCatalog.CURRENT_SCHEMA_VERSION) {
-                    // Upgrade legacy cache silently in background to populate tvArchive & EPG metadata
-                    fetchFullXtreamCatalog(playlist, showToast = false)
+                    // Upgrade legacy cache silently in background without showing loading banner
+                    fetchFullXtreamCatalog(playlist, showToast = false, silent = true)
                 }
             } else {
                 // No local cache (first boot on new device OR upgrade from old 400-item version) -> fetch full catalog!
-                fetchFullXtreamCatalog(playlist, showToast = false)
+                fetchFullXtreamCatalog(playlist, showToast = false, silent = false)
             }
         }
     }
 
-    fun fetchFullXtreamCatalog(playlist: Playlist, showToast: Boolean = true) {
-        if (!playlist.isXtream || playlist.id in _catalogLoadingIds.value) return
+    fun fetchFullXtreamCatalog(
+        playlist: Playlist,
+        showToast: Boolean = true,
+        silent: Boolean = false,
+    ) {
+        if (!playlist.isXtream) return
+        if (playlist.id in _catalogLoadingIds.value || playlist.id in silentRefreshingIds) return
         viewModelScope.launch {
-            _catalogLoadingIds.update { it + playlist.id }
-            _catalogErrors.update { it - playlist.id }
-            val result = repository.fetchAndCacheXtreamCatalog(playlist)
-            _catalogLoadingIds.update { it - playlist.id }
+            if (silent) {
+                silentRefreshingIds.add(playlist.id)
+            } else {
+                _catalogLoadingIds.update { it + playlist.id }
+                _catalogErrors.update { it - playlist.id }
+            }
+            val result = try {
+                repository.fetchAndCacheXtreamCatalog(playlist)
+            } finally {
+                if (silent) {
+                    silentRefreshingIds.remove(playlist.id)
+                } else {
+                    _catalogLoadingIds.update { it - playlist.id }
+                }
+            }
             result.onSuccess { catalog ->
                 _xtreamCatalogs.update { it + (playlist.id to catalog) }
                 _catalogErrors.update { it - playlist.id }
@@ -554,9 +572,11 @@ class IptvViewModel(
                     )
                 }
             }.onFailure { err ->
-                val msg = err.localizedMessage ?: "Xtream kataloğu alınamadı."
-                _catalogErrors.update { it + (playlist.id to msg) }
-                if (showToast) _toastMessage.tryEmit(msg)
+                if (!silent) {
+                    val msg = err.localizedMessage ?: "Xtream kataloğu alınamadı."
+                    _catalogErrors.update { it + (playlist.id to msg) }
+                    if (showToast) _toastMessage.tryEmit(msg)
+                }
             }
         }
     }

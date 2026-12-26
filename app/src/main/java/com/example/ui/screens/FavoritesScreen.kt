@@ -165,9 +165,13 @@ fun FavoritesScreen(
     ) {
         val isCompactLandscape = maxWidth >= 520.dp && maxHeight < 500.dp
         val useTwoColumns = maxWidth >= 700.dp || isCompactLandscape
-        val posterCols = if (maxWidth >= 960.dp) 4 else if (useTwoColumns) 3 else 2
         val maxContentWidth = if (useTwoColumns) 1180.dp else 840.dp
         val horizontalPad = if (isCompactLandscape) 12.dp else if (useTwoColumns) 24.dp else 16.dp
+        val effectiveContentWidth = minOf(maxWidth, maxContentWidth) - (horizontalPad * 2)
+        val targetPosterWidth = if (isCompactLandscape) 112.dp else if (useTwoColumns) 136.dp else 110.dp
+        val posterCols = ((effectiveContentWidth + 10.dp) / (targetPosterWidth + 10.dp))
+            .toInt()
+            .coerceIn(3, 7)
 
         LazyColumn(
             modifier = Modifier
