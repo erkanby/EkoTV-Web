@@ -7,7 +7,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -16,9 +15,11 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,7 +70,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -79,28 +80,26 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ChannelItem
 import com.example.data.StreamContentType
-import com.example.ui.components.rememberLuminousFocusBrush
+import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.state.PlayerLiveCategory
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private enum class DrawerFocusPane {
     CHANNELS,
     CATEGORIES,
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PlayerCategoryChannelDrawerOverlay(
     visible: Boolean,
@@ -155,26 +154,17 @@ internal fun PlayerCategoryChannelDrawerOverlay(
         }.let { if (it >= 0) it else 0 }
     }
 
-    // Smooth directional glide when browsing categories updates the right-hand channels preview
-    var lastPreviewCatIdx by remember { mutableIntStateOf(activeCategoryIdx) }
+    // Gentle alpha fade when previewing another category (zero vertical bounce)
+    var lastPreviewKey by remember { mutableStateOf("$activeCategoryId::$activeCategoryTitle") }
     val previewAlpha = remember { Animatable(1f) }
-    val previewOffsetY = remember { Animatable(0f) }
-    val previewSlidePx = with(LocalDensity.current) { 16.dp.toPx() }
-
     LaunchedEffect(activeCategoryId, activeCategoryTitle) {
-        if (visible && categoriesExpanded && activeCategoryIdx != lastPreviewCatIdx) {
-            val movingDown = activeCategoryIdx > lastPreviewCatIdx
-            lastPreviewCatIdx = activeCategoryIdx
-            previewAlpha.snapTo(0.32f)
-            previewOffsetY.snapTo(if (movingDown) previewSlidePx else -previewSlidePx)
-            launch {
-                previewAlpha.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
-            }
-            launch {
-                previewOffsetY.animateTo(0f, tween(190, easing = FastOutSlowInEasing))
-            }
+        val key = "$activeCategoryId::$activeCategoryTitle"
+        if (visible && categoriesExpanded && key != lastPreviewKey) {
+            lastPreviewKey = key
+            previewAlpha.snapTo(0.75f)
+            previewAlpha.animateTo(1f, tween(115, easing = FastOutSlowInEasing))
         } else {
-            lastPreviewCatIdx = activeCategoryIdx
+            lastPreviewKey = key
         }
     }
 
@@ -195,7 +185,7 @@ internal fun PlayerCategoryChannelDrawerOverlay(
         }
         val animatedDrawerWidth by animateDpAsState(
             targetValue = targetDrawerWidth,
-            animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
             label = "drawer_width",
         )
         val categoriesColumnWidth = if (isLandscape) {
@@ -204,7 +194,7 @@ internal fun PlayerCategoryChannelDrawerOverlay(
             (animatedDrawerWidth * 0.44f).coerceIn(138.dp, 182.dp)
         }
 
-        // Ambient cinematic scrim
+        // Ambient scrim
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(150)),
@@ -216,8 +206,8 @@ internal fun PlayerCategoryChannelDrawerOverlay(
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 0.64f),
-                            0.55f to Color.Black.copy(alpha = 0.28f),
+                            0f to Color.Black.copy(alpha = 0.62f),
+                            0.55f to Color.Black.copy(alpha = 0.26f),
                             1f to Color.Transparent,
                         )
                     )
@@ -232,40 +222,25 @@ internal fun PlayerCategoryChannelDrawerOverlay(
         // Slim 1-pane Channels -> Smoothly expanding 2-pane Categories + Channels overlay
         AnimatedVisibility(
             visible = visible,
-            enter = slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(140)),
-            exit = slideOutHorizontally(tween(170, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(120)),
+            enter = slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(130)),
+            exit = slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(110)),
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .fillMaxHeight()
                 .width(animatedDrawerWidth),
         ) {
-            val drawerBgTop = Color(0xF0080C15)
-            val drawerBgBottom = Color(0xEB0E1525)
-            val drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
-            val glassBorderBrush = remember {
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.22f),
-                        Color.White.copy(alpha = 0.09f),
-                        Color.White.copy(alpha = 0.16f),
-                    )
-                )
-            }
+            val drawerBgTop = Color(0xF20B0F19)
+            val drawerBgBottom = Color(0xEE101624)
+            val drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
 
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(vertical = if (isLandscape) 10.dp else 0.dp)
-                    .shadow(
-                        elevation = 20.dp,
-                        shape = drawerShape,
-                        ambientColor = Color.Black.copy(alpha = 0.75f),
-                        spotColor = Color.Black.copy(alpha = 0.85f),
-                    )
                     .testTag("player_channel_drawer"),
                 color = drawerBgTop,
-                border = BorderStroke(1.dp, glassBorderBrush),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                 shape = drawerShape,
             ) {
                 Row(
@@ -276,8 +251,8 @@ internal fun PlayerCategoryChannelDrawerOverlay(
                     // LEFT PANE (Stage 2): Categories column slides in alongside Channels
                     AnimatedVisibility(
                         visible = showDualPane,
-                        enter = expandHorizontally(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(160)),
-                        exit = shrinkHorizontally(tween(170, easing = FastOutSlowInEasing)) + fadeOut(tween(110)),
+                        enter = expandHorizontally(tween(190, easing = FastOutSlowInEasing)) + fadeIn(tween(140)),
+                        exit = shrinkHorizontally(tween(160, easing = FastOutSlowInEasing)) + fadeOut(tween(100)),
                     ) {
                         Row(modifier = Modifier.fillMaxHeight()) {
                             PlayerDrawerCategoriesColumn(
@@ -303,7 +278,7 @@ internal fun PlayerCategoryChannelDrawerOverlay(
 
                             VerticalDivider(
                                 thickness = 1.dp,
-                                color = Color.White.copy(alpha = 0.10f),
+                                color = Color.White.copy(alpha = 0.09f),
                                 modifier = Modifier.fillMaxHeight(),
                             )
                         }
@@ -320,7 +295,6 @@ internal fun PlayerCategoryChannelDrawerOverlay(
                         categoriesExpanded = showDualPane,
                         fadeColor = drawerBgTop,
                         listAlpha = previewAlpha.value,
-                        listOffsetY = previewOffsetY.value,
                         onOpenCategories = {
                             if (categories.isNotEmpty()) {
                                 categoriesExpanded = true
@@ -340,6 +314,7 @@ internal fun PlayerCategoryChannelDrawerOverlay(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlayerDrawerChannelsColumn(
     active: Boolean,
@@ -351,14 +326,13 @@ private fun PlayerDrawerChannelsColumn(
     categoriesExpanded: Boolean,
     fadeColor: Color,
     listAlpha: Float,
-    listOffsetY: Float,
     onOpenCategories: () -> Unit,
     onSelectChannel: (ChannelItem) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    val activeRowFocusRequester = remember { FocusRequester() }
+    val rowRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     val activeIndex = remember(currentChannel.id, currentChannel.streamUrl, channels) {
         channels.indexOfFirst {
             it.id == currentChannel.id || it.streamUrl == currentChannel.streamUrl
@@ -375,7 +349,9 @@ private fun PlayerDrawerChannelsColumn(
         if (!active || channels.isEmpty()) return@LaunchedEffect
         listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
         delay(75L)
-        runCatching { activeRowFocusRequester.requestFocus() }
+        rowRequesters[activeIndex]?.let { req ->
+            runCatching { req.requestFocus() }
+        }
     }
 
     Column(modifier = modifier) {
@@ -482,15 +458,15 @@ private fun PlayerDrawerChannelsColumn(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                CompositionLocalProvider(
+                    LocalOverscrollFactory provides null,
+                    LocalBringIntoViewSpec provides SteadyListBringIntoViewSpec,
+                ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = listAlpha
-                                translationY = listOffsetY
-                            }
+                            .graphicsLayer { alpha = listAlpha }
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 when (event.nativeKeyEvent.keyCode) {
@@ -515,11 +491,16 @@ private fun PlayerDrawerChannelsColumn(
                             key = { index, item -> "${item.id}_${item.streamUrl.hashCode()}_$index" },
                         ) { index, item ->
                             val isCurrent = item.id == currentChannel.id || item.streamUrl == currentChannel.streamUrl
+                            val rowRequester = remember(index) { FocusRequester() }
+                            DisposableEffect(index, rowRequester) {
+                                rowRequesters[index] = rowRequester
+                                onDispose { rowRequesters.remove(index, rowRequester) }
+                            }
                             PlayerDrawerChannelRow(
                                 index = index + 1,
                                 channel = item,
                                 isCurrent = isCurrent,
-                                rowFocusRequester = if (index == activeIndex) activeRowFocusRequester else null,
+                                rowFocusRequester = rowRequester,
                                 onClick = { onSelectChannel(item) },
                             )
                         }
@@ -544,6 +525,7 @@ private fun PlayerDrawerChannelsColumn(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlayerDrawerCategoriesColumn(
     active: Boolean,
@@ -556,13 +538,15 @@ private fun PlayerDrawerCategoriesColumn(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    val activeCatFocusRequester = remember { FocusRequester() }
+    val rowRequesters = remember { mutableMapOf<Int, FocusRequester>() }
 
     LaunchedEffect(active, focusTick, categories.size) {
         if (!active || categories.isEmpty()) return@LaunchedEffect
         listState.scrollToItem((activeCatIndex - 2).coerceAtLeast(0))
         delay(85L)
-        runCatching { activeCatFocusRequester.requestFocus() }
+        rowRequesters[activeCatIndex]?.let { req ->
+            runCatching { req.requestFocus() }
+        }
     }
 
     Column(
@@ -602,7 +586,10 @@ private fun PlayerDrawerCategoriesColumn(
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
+            CompositionLocalProvider(
+                LocalOverscrollFactory provides null,
+                LocalBringIntoViewSpec provides SteadyListBringIntoViewSpec,
+            ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -614,10 +601,15 @@ private fun PlayerDrawerCategoriesColumn(
                         key = { idx, cat -> "pcat_${cat.id}_$idx" },
                     ) { index, category ->
                         val isActive = index == activeCatIndex
+                        val rowRequester = remember(index) { FocusRequester() }
+                        DisposableEffect(index, rowRequester) {
+                            rowRequesters[index] = rowRequester
+                            onDispose { rowRequesters.remove(index, rowRequester) }
+                        }
                         PlayerDrawerCategoryRow(
                             category = category,
                             isActive = isActive,
-                            rowFocusRequester = if (isActive) activeCatFocusRequester else null,
+                            rowFocusRequester = rowRequester,
                             onFocused = { onCategoryFocused(category) },
                             onEnterChannels = { onEnterCategoryChannels(category) },
                         )
@@ -646,50 +638,36 @@ private fun PlayerDrawerCategoriesColumn(
 private fun PlayerDrawerCategoryRow(
     category: PlayerLiveCategory,
     isActive: Boolean,
-    rowFocusRequester: FocusRequester?,
+    rowFocusRequester: FocusRequester,
     onFocused: () -> Unit,
     onEnterChannels: () -> Unit,
 ) {
     val shape = RoundedCornerShape(11.dp)
     var isFocused by remember { mutableStateOf(false) }
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val focusProgress by animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(140, easing = FastOutSlowInEasing),
-        label = "drawer_cat_focus",
-    )
     val barHeight by animateDpAsState(
         targetValue = when {
             isFocused -> 18.dp
             isActive -> 12.dp
             else -> 0.dp
         },
-        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        animationSpec = tween(120, easing = FastOutSlowInEasing),
         label = "drawer_cat_bar",
     )
     val bgColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color(0xFF1D293D)
+            isFocused -> Color(0xFF232C3D)
             isActive -> Color.White.copy(alpha = 0.09f)
             else -> Color.White.copy(alpha = 0.03f)
         },
-        animationSpec = tween(140),
+        animationSpec = tween(120),
         label = "drawer_cat_bg",
     )
-    val focusBrush = rememberLuminousFocusBrush()
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .zIndex(if (isFocused) 2f else 0f)
-            .graphicsLayer {
-                val s = 1f + 0.02f * focusProgress
-                scaleX = s
-                scaleY = s
-                translationX = 3f * focusProgress
-            }
             .onFocusChanged { state ->
                 val focusedNow = state.isFocused || state.hasFocus
                 if (isFocused != focusedNow) {
@@ -700,7 +678,7 @@ private fun PlayerDrawerCategoryRow(
                 }
             }
             .clip(shape)
-            .then(if (rowFocusRequester != null) Modifier.focusRequester(rowFocusRequester) else Modifier)
+            .focusRequester(rowFocusRequester)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.nativeKeyEvent.keyCode) {
@@ -716,11 +694,14 @@ private fun PlayerDrawerCategoryRow(
             .testTag("drawer_category_${category.id}"),
         shape = shape,
         color = bgColor,
-        border = when {
-            isFocused -> BorderStroke(1.65.dp, focusBrush)
-            isActive -> BorderStroke(1.dp, primary.copy(alpha = 0.44f))
-            else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.05f))
-        },
+        border = BorderStroke(
+            width = if (isFocused) 1.75.dp else 1.dp,
+            color = when {
+                isFocused -> Color(0xFFF3F6FC)
+                isActive -> primary.copy(alpha = 0.44f)
+                else -> Color.White.copy(alpha = 0.05f)
+            },
+        ),
     ) {
         Row(
             modifier = Modifier
@@ -734,13 +715,7 @@ private fun PlayerDrawerCategoryRow(
                     .width(3.dp)
                     .height(barHeight)
                     .clip(RoundedCornerShape(50))
-                    .background(
-                        if (isFocused) {
-                            Brush.verticalGradient(listOf(Color.White, secondary, primary))
-                        } else {
-                            Brush.verticalGradient(listOf(primary, primary.copy(alpha = 0.6f)))
-                        }
-                    ),
+                    .background(if (isFocused) Color(0xFFF3F6FC) else primary),
             )
             Text(
                 text = category.name,
@@ -782,61 +757,51 @@ private fun PlayerDrawerChannelRow(
     index: Int,
     channel: ChannelItem,
     isCurrent: Boolean,
-    rowFocusRequester: FocusRequester? = null,
+    rowFocusRequester: FocusRequester,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(11.dp)
     var isFocused by remember { mutableStateOf(false) }
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    val focusProgress by animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(140, easing = FastOutSlowInEasing),
-        label = "drawer_ch_focus",
-    )
     val barHeight by animateDpAsState(
         targetValue = when {
             isFocused -> 20.dp
             isCurrent -> 14.dp
             else -> 0.dp
         },
-        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        animationSpec = tween(120, easing = FastOutSlowInEasing),
         label = "drawer_ch_bar",
     )
     val bgColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color(0xFF1F2B40)
+            isFocused -> Color(0xFF232C3D)
             isCurrent -> primary.copy(alpha = 0.14f)
             else -> Color.White.copy(alpha = 0.035f)
         },
-        animationSpec = tween(140),
+        animationSpec = tween(120),
         label = "drawer_ch_bg",
     )
-    val focusBrush = rememberLuminousFocusBrush()
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .zIndex(if (isFocused) 2f else 0f)
-            .graphicsLayer {
-                val s = 1f + 0.02f * focusProgress
-                scaleX = s
-                scaleY = s
-                translationX = 3f * focusProgress
-            }
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .clip(shape)
-            .then(if (rowFocusRequester != null) Modifier.focusRequester(rowFocusRequester) else Modifier)
+            .focusRequester(rowFocusRequester)
             .clickable(onClick = onClick)
             .testTag("drawer_channel_${channel.id}"),
         shape = shape,
         color = bgColor,
-        border = when {
-            isFocused -> BorderStroke(1.65.dp, focusBrush)
-            isCurrent -> BorderStroke(1.dp, primary.copy(alpha = 0.48f))
-            else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.055f))
-        },
+        border = BorderStroke(
+            width = if (isFocused) 1.75.dp else 1.dp,
+            color = when {
+                isFocused -> Color(0xFFF3F6FC)
+                isCurrent -> primary.copy(alpha = 0.48f)
+                else -> Color.White.copy(alpha = 0.055f)
+            },
+        ),
     ) {
         Row(
             modifier = Modifier
@@ -850,13 +815,7 @@ private fun PlayerDrawerChannelRow(
                     .width(3.dp)
                     .height(barHeight)
                     .clip(RoundedCornerShape(50))
-                    .background(
-                        if (isFocused) {
-                            Brush.verticalGradient(listOf(Color.White, secondary, primary))
-                        } else {
-                            Brush.verticalGradient(listOf(primary, primary.copy(alpha = 0.65f)))
-                        }
-                    ),
+                    .background(if (isFocused) Color(0xFFF3F6FC) else primary),
             )
 
             Text(

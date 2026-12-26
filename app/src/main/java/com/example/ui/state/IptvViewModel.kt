@@ -301,12 +301,11 @@ class IptvViewModel(
                 ?: catalogs.values.asSequence().flatMap { it.items.asSequence() }
                     .firstOrNull { it.streamUrl == active.streamUrl }
             val streamId = resolveLiveStreamId(active)
-            val epgHasArchive = (epgState as? UiState.Success)?.data?.any { it.hasArchive } == true
-            val archiveSupported = active.tvArchive ||
-                active.tvArchiveDuration > 0 ||
-                catalogItem?.tvArchive == true ||
-                (catalogItem?.tvArchiveDuration ?: 0) > 0 ||
-                epgHasArchive
+            val archiveSupported = if (catalogItem != null) {
+                catalogItem.tvArchive && catalogItem.tvArchiveDuration > 0
+            } else {
+                active.tvArchive && active.tvArchiveDuration > 0
+            }
             owningPlaylist?.isXtream == true && streamId.isNotBlank() && archiveSupported
         }
     }.stateIn(
@@ -755,12 +754,13 @@ class IptvViewModel(
             it.streamUrl == channel.streamUrl ||
                 (channel.externalId.isNotBlank() && it.externalId == channel.externalId && it.contentType == channel.parsedType)
         } ?: return channel
+        val hasRealArchive = parsed.tvArchive && parsed.tvArchiveDuration > 0
         return channel.copy(
             playlistId = channel.playlistId.ifBlank { catalog.playlistId },
             externalId = channel.externalId.ifBlank { parsed.externalId },
             categoryId = channel.categoryId.ifBlank { parsed.categoryId },
-            tvArchive = channel.tvArchive || parsed.tvArchive,
-            tvArchiveDuration = maxOf(channel.tvArchiveDuration, parsed.tvArchiveDuration),
+            tvArchive = hasRealArchive,
+            tvArchiveDuration = if (hasRealArchive) parsed.tvArchiveDuration else 0,
             epgChannelId = channel.epgChannelId.ifBlank { parsed.epgChannelId },
         )
     }
@@ -806,9 +806,6 @@ class IptvViewModel(
             res.onSuccess { programs ->
                 epgCache[cacheKey] = System.currentTimeMillis() to programs
                 _activeChannelEpgState.value = UiState.Success(programs)
-                if (!active.tvArchive && programs.any { it.hasArchive }) {
-                    _activePlayerChannel.value = active.copy(tvArchive = true)
-                }
             }.onFailure { err ->
                 _activeChannelEpgState.value = UiState.Error(
                     err.localizedMessage ?: "Yayın akışı alınamadı."
@@ -951,8 +948,8 @@ class IptvViewModel(
                 durationMs = resolvedDuration,
                 externalId = candidate.externalId.ifBlank { channel.externalId },
                 categoryId = candidate.categoryId.ifBlank { channel.categoryId },
-                tvArchive = candidate.tvArchive || channel.tvArchive,
-                tvArchiveDuration = maxOf(candidate.tvArchiveDuration, channel.tvArchiveDuration),
+                tvArchive = channel.tvArchive && channel.tvArchiveDuration > 0,
+                tvArchiveDuration = if (channel.tvArchive && channel.tvArchiveDuration > 0) channel.tvArchiveDuration else 0,
                 epgChannelId = candidate.epgChannelId.ifBlank { channel.epgChannelId },
             )
         )

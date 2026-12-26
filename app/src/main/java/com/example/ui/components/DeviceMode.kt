@@ -3,12 +3,9 @@ package com.example.ui.components
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,15 +14,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 
 object DeviceFormFactor {
     fun isTelevision(context: Context): Boolean {
@@ -41,95 +36,61 @@ fun rememberIsTelevision(): Boolean {
 }
 
 /**
- * Luminous glassmorphic focus ring for TV remote & keyboard navigation.
- * Combines a subtle elevation lift, ambient spotlight halo, top specular sheen,
- * and a multi-stop pearl-to-accent bevel gradient border instead of a flat single-color line.
+ * Clean, understated soft-white TV focus outline.
+ * Keeps the modifier chain 100% structurally invariant across focus changes so Compose never
+ * detaches/recreates the FocusTargetNode or triggers bounce scrolls during D-pad navigation.
  */
 fun Modifier.tvFocusHighlight(
     shape: Shape = RoundedCornerShape(18.dp),
-    focusedScale: Float = 1.028f,
+    @Suppress("UNUSED_PARAMETER") focusedScale: Float = 1.0f,
     focusColor: Color? = null,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
-    val primary = MaterialTheme.colorScheme.primary
-    val accent = focusColor ?: MaterialTheme.colorScheme.secondary
-
-    val focusProgress by animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-        label = "tv_focus_progress",
-    )
-
-    val borderBrush = remember(accent, primary) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.96f),
-                accent.copy(alpha = 0.92f),
-                primary.copy(alpha = 0.88f),
-                Color.White.copy(alpha = 0.72f),
-            )
-        )
-    }
-
-    val sheenBrush = remember(accent) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.16f),
-            0.38f to accent.copy(alpha = 0.05f),
-            1f to Color.Transparent,
-        )
-    }
+    val strokeColor = focusColor ?: Color(0xFFF3F6FC)
 
     this
-        .zIndex(if (isFocused) 2f else 0f)
         .onFocusChanged { state ->
             val next = state.isFocused || state.hasFocus
             if (isFocused != next) {
                 isFocused = next
             }
         }
-        .then(
-            if (focusProgress > 0.01f) {
-                val scale = 1f + (focusedScale - 1f) * focusProgress
-                Modifier
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .shadow(
-                        elevation = (12f * focusProgress).dp,
-                        shape = shape,
-                        ambientColor = accent.copy(alpha = 0.65f),
-                        spotColor = primary.copy(alpha = 0.55f),
-                    )
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(brush = sheenBrush, alpha = focusProgress)
-                    }
-                    .border(
-                        width = (1.8f + 0.4f * focusProgress).dp,
-                        brush = borderBrush,
-                        shape = shape,
-                    )
-            } else {
-                Modifier
+        .drawWithContent {
+            drawContent()
+            if (isFocused) {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                drawOutline(
+                    outline = outline,
+                    color = strokeColor,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
             }
-        )
+        }
 }
 
 /**
- * Shared luminous bevel border brush for custom focus-aware rows (e.g. categories & player drawer).
+ * Minimal-scroll BringIntoViewSpec for TV LazyColumn / LazyRow lists.
+ * Unlike Android TV's default PivotBringIntoViewSpec (which aggressively yanks rows to 30% from
+ * top and can oscillate on rapid D-pad presses), this spec scrolls ONLY the exact minimal distance
+ * needed to keep the focused item comfortably inside the viewport with gentle edge breathing room.
  */
-@Composable
-fun rememberLuminousFocusBrush(
-    accent: Color = MaterialTheme.colorScheme.secondary,
-    primary: Color = MaterialTheme.colorScheme.primary,
-): Brush = remember(accent, primary) {
-    Brush.linearGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.95f),
-            accent.copy(alpha = 0.88f),
-            primary.copy(alpha = 0.84f),
-            Color.White.copy(alpha = 0.65f),
-        )
-    )
+@OptIn(ExperimentalFoundationApi::class)
+val SteadyListBringIntoViewSpec: BringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float {
+        if (containerSize <= 0f || size >= containerSize) {
+            return 0f
+        }
+        val margin = (containerSize * 0.06f).coerceIn(14f, 40f)
+        val leading = offset
+        val trailing = offset + size
+        return when {
+            leading >= margin && trailing <= containerSize - margin -> 0f
+            leading < margin -> leading - margin
+            else -> trailing - (containerSize - margin)
+        }
+    }
 }

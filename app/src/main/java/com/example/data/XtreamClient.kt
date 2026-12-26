@@ -361,6 +361,7 @@ object XtreamClient {
                     )
                 }
                 counts[resolvedCatId] = (counts[resolvedCatId] ?: 0) + 1
+                val archiveEnabled = tvArchive && tvArchiveDuration > 0
                 list.add(
                     ParsedChannel(
                         title = name.ifBlank { "Kanal $id" },
@@ -370,8 +371,8 @@ object XtreamClient {
                         contentType = StreamContentType.LIVE,
                         externalId = id,
                         categoryId = resolvedCatId,
-                        tvArchive = tvArchive || tvArchiveDuration > 0,
-                        tvArchiveDuration = tvArchiveDuration,
+                        tvArchive = archiveEnabled,
+                        tvArchiveDuration = if (archiveEnabled) tvArchiveDuration else 0,
                         epgChannelId = epgChannelId,
                     )
                 )

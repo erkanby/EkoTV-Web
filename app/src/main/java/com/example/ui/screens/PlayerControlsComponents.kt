@@ -133,7 +133,6 @@ import com.example.data.ActiveCatchUpPlayback
 import com.example.data.ChannelItem
 import com.example.data.StreamContentType
 import com.example.ui.components.FormatUtils
-import com.example.ui.components.rememberLuminousFocusBrush
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.LivePulseRed
 import java.util.Locale
@@ -934,7 +933,6 @@ internal fun PlayerBottomDock(
                                     .testTag("player_return_live_button"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val returnFocusBrush = rememberLuminousFocusBrush()
                                 Surface(
                                     modifier = Modifier
                                         .height(DockChipHeight)
@@ -942,11 +940,10 @@ internal fun PlayerBottomDock(
                                         .indication(returnInteraction, ripple(bounded = true)),
                                     shape = DockChipShape,
                                     color = LivePulseRed.copy(alpha = 0.88f),
-                                    border = if (returnFocused) {
-                                        BorderStroke(1.85.dp, returnFocusBrush)
-                                    } else {
-                                        BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
-                                    },
+                                    border = BorderStroke(
+                                        width = if (returnFocused) 1.75.dp else 1.dp,
+                                        color = if (returnFocused) Color(0xFFF3F6FC) else Color.White.copy(alpha = 0.22f),
+                                    ),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp),
@@ -1316,7 +1313,6 @@ internal fun DockActionChip(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val focusBrush = rememberLuminousFocusBrush()
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -1334,15 +1330,18 @@ internal fun DockActionChip(
                 .indication(interactionSource, ripple(bounded = true)),
             shape = DockChipShape,
             color = when {
-                isFocused -> Color(0xFF243248)
+                isFocused -> Color(0xFF263042)
                 highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
                 else -> DockChipGlassFill
             },
-            border = when {
-                isFocused -> BorderStroke(1.85.dp, focusBrush)
-                highlighted -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f))
-                else -> BorderStroke(1.dp, DockChipGlassBorder)
-            },
+            border = BorderStroke(
+                width = if (isFocused) 1.75.dp else 1.dp,
+                color = when {
+                    isFocused -> Color(0xFFF3F6FC)
+                    highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f)
+                    else -> DockChipGlassBorder
+                },
+            ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp),

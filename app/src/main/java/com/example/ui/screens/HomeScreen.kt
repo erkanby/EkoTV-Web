@@ -148,12 +148,17 @@ fun HomeScreen(
             .take(12)
             .map { ch ->
                 val days = liveArchiveDays[ch.streamUrl]
+                val hasArchive = if (ch.streamUrl in liveStreamUrls) {
+                    days != null && days > 0
+                } else {
+                    ch.tvArchive && ch.tvArchiveDuration > 0
+                }
                 ch.copy(
                     contentType = StreamContentType.LIVE.raw,
                     positionMs = 0L,
                     durationMs = 0L,
-                    tvArchive = ch.tvArchive || days != null,
-                    tvArchiveDuration = if (days != null) maxOf(ch.tvArchiveDuration, days) else ch.tvArchiveDuration,
+                    tvArchive = hasArchive,
+                    tvArchiveDuration = if (hasArchive) (days ?: ch.tvArchiveDuration) else 0,
                 )
             }
     }

@@ -214,7 +214,9 @@ data class XtreamCatalog(
     val liveArchiveDurationMap: Map<String, Int> by lazy {
         HashMap<String, Int>().apply {
             liveItems.forEach { item ->
-                if (item.tvArchive) put(item.streamUrl, item.tvArchiveDuration)
+                if (item.tvArchive && item.tvArchiveDuration > 0) {
+                    put(item.streamUrl, item.tvArchiveDuration)
+                }
             }
         }
     }
@@ -244,7 +246,7 @@ data class XtreamCatalog(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 }
 

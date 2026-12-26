@@ -795,7 +795,16 @@ fun PlayerScreen(
                     durationMs = 0L
                     val seekable = exoPlayer.isCurrentMediaItemSeekable
                     val dur = exoPlayer.duration
-                    if (currentChannel.parsedType == StreamContentType.LIVE && seekable && dur != C.TIME_UNSET && dur >= 60_000L) {
+                    val isXtreamLiveUrl = currentChannel.streamUrl.contains("/live/", ignoreCase = true)
+                    // Only treat a live stream as native DVR when it is NOT an Xtream /live/ stream
+                    // (whose catch-up support is authoritatively declared by tv_archive) and offers
+                    // a real >= 10-minute rolling DVR window rather than a standard 60s HLS buffer.
+                    if (currentChannel.parsedType == StreamContentType.LIVE &&
+                        !isXtreamLiveUrl &&
+                        seekable &&
+                        dur != C.TIME_UNSET &&
+                        dur >= 10L * 60_000L
+                    ) {
                         hasNativeLiveDvr = true
                         nativeLiveDvrDurationMs = dur
                         nativeLiveDvrPositionMs = exoPlayer.currentPosition.coerceIn(0L, dur)
