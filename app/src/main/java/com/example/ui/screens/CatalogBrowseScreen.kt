@@ -4,6 +4,8 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -785,82 +790,107 @@ fun CatalogBrowseScreen(
                         }
                 }
 
+                val edgeFadeBg = MaterialTheme.colorScheme.background
+                CompositionLocalProvider(LocalOverscrollFactory provides null) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 16.dp),
                 ) {
-                    // LEFT PANE: Strictly vertical single-column category list (narrower in phone landscape)
-                    LazyColumn(
-                        state = splitCategoryListState,
+                    // LEFT PANE: Sleek vertical single-column category list with soft top/bottom edge fades
+                    Box(
                         modifier = Modifier
                             .width(if (isCompactLandscape) 172.dp else 256.dp)
                             .fillMaxHeight(),
-                        contentPadding = PaddingValues(
-                            top = 2.dp,
-                            bottom = if (isCompactLandscape) 20.dp else 96.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 8.dp),
                     ) {
-                        item(key = "split_cat_all") {
-                            val isAllSelected = selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID
-                            CategoryRowCard(
-                                name = "Tümü",
-                                count = totalSectionCount,
-                                highlighted = isAllSelected,
-                                onClick = { selectCategory(BROWSE_ALL_ID) },
-                                onFocused = {
-                                    if (!suppressCategoryFocusSwitch) {
-                                        selectCategory(BROWSE_ALL_ID)
-                                    }
-                                },
-                                compact = isCompactLandscape,
-                                cardFocusModifier = Modifier
-                                    .focusProperties { canFocus = !isOverlayOpen }
-                                    .then(
-                                        if (isAllSelected) Modifier.focusRequester(selectedCategoryFocusRequester)
-                                        else Modifier
-                                    ),
-                            )
+                        LazyColumn(
+                            state = splitCategoryListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                top = 12.dp,
+                                bottom = if (isCompactLandscape) 24.dp else 44.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 7.dp),
+                        ) {
+                            item(key = "split_cat_all") {
+                                val isAllSelected = selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID
+                                CategoryRowCard(
+                                    name = "Tümü",
+                                    count = totalSectionCount,
+                                    highlighted = isAllSelected,
+                                    onClick = { selectCategory(BROWSE_ALL_ID) },
+                                    onFocused = {
+                                        if (!suppressCategoryFocusSwitch) {
+                                            selectCategory(BROWSE_ALL_ID)
+                                        }
+                                    },
+                                    compact = isCompactLandscape,
+                                    cardFocusModifier = Modifier
+                                        .focusProperties { canFocus = !isOverlayOpen }
+                                        .then(
+                                            if (isAllSelected) Modifier.focusRequester(selectedCategoryFocusRequester)
+                                            else Modifier
+                                        ),
+                                )
+                            }
+                            items(sectionCategories, key = { (key, _) -> "scat_$key" }) { (key, cat) ->
+                                val isCatSelected = selectedCategoryKey == key
+                                CategoryRowCard(
+                                    name = cat.name,
+                                    count = cat.count,
+                                    highlighted = isCatSelected,
+                                    onClick = { selectCategory(key) },
+                                    onFocused = {
+                                        if (!suppressCategoryFocusSwitch) {
+                                            selectCategory(key)
+                                        }
+                                    },
+                                    compact = isCompactLandscape,
+                                    cardFocusModifier = Modifier
+                                        .focusProperties { canFocus = !isOverlayOpen }
+                                        .then(
+                                            if (isCatSelected) Modifier.focusRequester(selectedCategoryFocusRequester)
+                                            else Modifier
+                                        ),
+                                )
+                            }
                         }
-                        items(sectionCategories, key = { (key, _) -> "scat_$key" }) { (key, cat) ->
-                            val isCatSelected = selectedCategoryKey == key
-                            CategoryRowCard(
-                                name = cat.name,
-                                count = cat.count,
-                                highlighted = isCatSelected,
-                                onClick = { selectCategory(key) },
-                                onFocused = {
-                                    if (!suppressCategoryFocusSwitch) {
-                                        selectCategory(key)
-                                    }
-                                },
-                                compact = isCompactLandscape,
-                                cardFocusModifier = Modifier
-                                    .focusProperties { canFocus = !isOverlayOpen }
-                                    .then(
-                                        if (isCatSelected) Modifier.focusRequester(selectedCategoryFocusRequester)
-                                        else Modifier
-                                    ),
-                            )
-                        }
+
+                        // Soft top & bottom fade scrims so scrolling categories never hard-clip
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(16.dp)
+                                .align(Alignment.TopCenter)
+                                .background(Brush.verticalGradient(listOf(edgeFadeBg, Color.Transparent))),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, edgeFadeBg))),
+                        )
                     }
 
                     VerticalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                         modifier = Modifier.fillMaxHeight(),
                     )
 
-                    // RIGHT PANE: Category Header + Side-by-side grid items
-                    LazyColumn(
-                        state = splitGridListState,
+                    // RIGHT PANE: Category Header + Side-by-side grid items with soft edge fades
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
+                    ) {
+                    LazyColumn(
+                        state = splitGridListState,
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = 2.dp,
-                            bottom = if (isCompactLandscape) 20.dp else 96.dp,
+                            top = 12.dp,
+                            bottom = if (isCompactLandscape) 24.dp else 48.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
                     ) {
@@ -1001,6 +1031,22 @@ fun CatalogBrowseScreen(
                             }
                         }
                     }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(14.dp)
+                                .align(Alignment.TopCenter)
+                                .background(Brush.verticalGradient(listOf(edgeFadeBg, Color.Transparent))),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, edgeFadeBg))),
+                        )
+                    }
+                }
                 }
             } else {
                 // Phone layout (< 700dp):

@@ -42,8 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -827,109 +829,125 @@ fun CategoryRowCard(
     onFocused: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
 ) {
-    val corner = if (compact) 11.dp else 16.dp
+    val corner = if (compact) 11.dp else 13.dp
+    val shape = RoundedCornerShape(corner)
     val latestOnFocused by rememberUpdatedState(onFocused)
+    var isFocused by remember { mutableStateOf(false) }
+
+    val containerColor = when {
+        isFocused -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+        highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = when {
+        isFocused -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.92f)
+        highlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+        else -> Color.White.copy(alpha = 0.06f)
+    }
+    val accentBarColor = when {
+        isFocused -> MaterialTheme.colorScheme.secondary
+        highlighted -> MaterialTheme.colorScheme.primary
+        else -> Color.Transparent
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { state ->
+                val focusedNow = state.isFocused || state.hasFocus
+                if (isFocused != focusedNow) {
+                    isFocused = focusedNow
+                }
+                if (state.isFocused) {
+                    latestOnFocused?.invoke()
+                }
+            }
             .then(
                 if (onFocused != null) {
-                    Modifier
-                        .onFocusChanged { state ->
-                            if (state.isFocused) {
-                                latestOnFocused?.invoke()
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    if (event.type == PointerEventType.Enter) {
-                                        latestOnFocused?.invoke()
-                                    }
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type == PointerEventType.Enter) {
+                                    latestOnFocused?.invoke()
                                 }
                             }
                         }
+                    }
                 } else {
                     Modifier
                 }
             )
-            .tvFocusHighlight(shape = RoundedCornerShape(corner))
-            .clip(RoundedCornerShape(corner))
+            .clip(shape)
             .then(cardFocusModifier)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(corner),
-        color = if (highlighted) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        border = BorderStroke(
-            1.dp,
-            if (highlighted) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            },
-        ),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(if (isFocused) 1.75.dp else 1.dp, borderColor),
     ) {
         Row(
             modifier = Modifier.padding(
-                horizontal = if (compact) 10.dp else 14.dp,
-                vertical = if (compact) 9.dp else 14.dp,
+                start = if (compact) 8.dp else 10.dp,
+                end = if (compact) 10.dp else 12.dp,
+                top = if (compact) 9.dp else 12.dp,
+                bottom = if (compact) 9.dp else 12.dp,
             ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(if (compact) 16.dp else 20.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accentBarColor),
+            )
+
+            Text(
+                text = name,
+                style = if (compact) {
+                    MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (highlighted || isFocused) FontWeight.Bold else FontWeight.Medium,
+                    )
+                } else {
+                    MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (highlighted || isFocused) FontWeight.Bold else FontWeight.Medium,
+                    )
+                },
+                color = if (highlighted || isFocused) {
+                    Color.White
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+            )
+
+            Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = when {
+                    isFocused -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
+                    highlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                    else -> Color.White.copy(alpha = 0.06f)
+                },
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = null,
-                    tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(if (compact) 17.dp else 22.dp),
-                )
                 Text(
-                    text = name,
-                    style = if (compact) {
-                        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                    } else {
-                        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = when {
+                        isFocused -> MaterialTheme.colorScheme.secondary
+                        highlighted -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        horizontal = if (compact) 6.dp else 8.dp,
+                        vertical = if (compact) 2.dp else 3.dp,
+                    ),
                 )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ) {
-                    Text(
-                        text = count.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(
-                            horizontal = if (compact) 6.dp else 8.dp,
-                            vertical = if (compact) 2.dp else 3.dp,
-                        ),
-                    )
-                }
-                if (!compact) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
             }
         }
     }

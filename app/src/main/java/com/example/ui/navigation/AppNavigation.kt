@@ -1,5 +1,7 @@
 package com.example.ui.navigation
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
@@ -38,12 +41,16 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,7 +71,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +90,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.auth.findActivity
 import com.example.auth.signOut
 import com.example.data.IptvRepository
 import com.example.data.StreamContentType
@@ -102,6 +112,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 
 private enum class AppTab(
     val route: String,
@@ -186,6 +197,7 @@ private fun AuthenticatedAppShell(
     val activeChannelSupportsTimeshift by viewModel.activeChannelSupportsTimeshift.collectAsStateWithLifecycle()
     val activeLiveArchiveWindowMs by viewModel.activeLiveArchiveWindowMs.collectAsStateWithLifecycle()
     val activeCategoryChannels by viewModel.activeCategoryChannels.collectAsStateWithLifecycle()
+    val activeLiveCategories by viewModel.activeLiveCategories.collectAsStateWithLifecycle()
     val selectedDetailItem by viewModel.selectedDetailItem.collectAsStateWithLifecycle()
     val seriesDetailState by viewModel.seriesDetailState.collectAsStateWithLifecycle()
     val vodDetailInfo by viewModel.vodDetailInfo.collectAsStateWithLifecycle()
@@ -195,6 +207,7 @@ private fun AuthenticatedAppShell(
     var showPlaylists by rememberSaveable { mutableStateOf(false) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.toastMessage.collect { msg ->
@@ -225,14 +238,13 @@ private fun AuthenticatedAppShell(
     val isTv = rememberIsTelevision()
     val playerChannel = activePlayerChannel
     var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean) -> Unit)?>(null) }
-    val isInVodOrSeriesMenu = !showProfile && !showPlaylists &&
-        (currentTab == AppTab.SERIES || currentTab == AppTab.MOVIES)
+    val isOnLiveTab = !showProfile && !showPlaylists && currentTab == AppTab.LIVE
     val isPlayerFullscreen = playerChannel != null && !isPlayerMinimized
-    val isOverlayOpen = isPlayerFullscreen || selectedDetailItem != null
+    val isOverlayOpen = isPlayerFullscreen || selectedDetailItem != null || showExitConfirmDialog
     val isShowingInlineMiniPlayer = playerChannel != null &&
         playerChannel.parsedType == StreamContentType.LIVE &&
         isPlayerMinimized &&
-        !isInVodOrSeriesMenu &&
+        isOnLiveTab &&
         dockedMiniPlayer != null
 
     LaunchedEffect(playerChannel == null) {
@@ -241,10 +253,18 @@ private fun AuthenticatedAppShell(
         }
     }
 
-    LaunchedEffect(isInVodOrSeriesMenu, isPlayerMinimized) {
-        if (isInVodOrSeriesMenu && isPlayerMinimized) {
+    // Never keep the docked Live TV mini-player open on Home, Series, Movies, Search, or Favorites
+    LaunchedEffect(isOnLiveTab, isPlayerMinimized) {
+        if (!isOnLiveTab && isPlayerMinimized) {
             viewModel.closePlayer()
         }
+    }
+
+    // Confirm before exiting the app when pressing Back at the root screen
+    BackHandler(
+        enabled = !showProfile && !showPlaylists && !showAddSheet && selectedDetailItem == null && !isPlayerFullscreen,
+    ) {
+        showExitConfirmDialog = true
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -663,6 +683,7 @@ private fun AuthenticatedAppShell(
                 onPlaybackEnded = viewModel::onPlaybackEnded,
                 onClose = viewModel::closePlayer,
                 isMinimized = isPlayerMinimized,
+                canMinimizeOnBack = isOnLiveTab,
                 onMinimize = viewModel::minimizePlayer,
                 onExpand = viewModel::expandPlayer,
                 epgState = activeChannelEpgState,
@@ -674,6 +695,8 @@ private fun AuthenticatedAppShell(
                 liveArchiveWindowMs = activeLiveArchiveWindowMs,
                 onSeekLiveTimeshift = viewModel::seekLiveTimeshift,
                 categoryChannels = activeCategoryChannels,
+                liveCategories = activeLiveCategories,
+                onLoadCategoryChannels = viewModel::getLiveChannelsForCategory,
                 onSelectChannel = viewModel::selectChannelFromPlayer,
                 onDockedMiniPlayerChanged = { dockedMiniPlayer = it },
             )
@@ -733,6 +756,94 @@ private fun AuthenticatedAppShell(
             onPlayEpisode = viewModel::playEpisode,
         )
     }
+
+    if (showExitConfirmDialog) {
+        ExitAppConfirmDialog(
+            onDismiss = { showExitConfirmDialog = false },
+            onConfirmExit = {
+                showExitConfirmDialog = false
+                viewModel.closePlayer()
+                context.findActivity()?.finish()
+            },
+        )
+    }
+}
+
+@Composable
+private fun ExitAppConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirmExit: () -> Unit,
+) {
+    val cancelFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { cancelFocusRequester.requestFocus() }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101522),
+        shape = RoundedCornerShape(24.dp),
+        icon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.exit_confirm_title),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.exit_confirm_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.80f),
+            )
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .focusRequester(cancelFocusRequester)
+                    .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                    .testTag("exit_dialog_cancel"),
+            ) {
+                Text(
+                    text = stringResource(R.string.cancel_action),
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmExit,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                    .testTag("exit_dialog_confirm"),
+            ) {
+                Text(
+                    text = stringResource(R.string.exit_confirm_action),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+    )
 }
 
 @Composable

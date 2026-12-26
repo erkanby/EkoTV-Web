@@ -133,6 +133,7 @@ import com.example.data.ChannelItem
 import com.example.data.EpgProgram
 import com.example.data.StreamContentType
 import com.example.data.UiState
+import com.example.ui.state.PlayerLiveCategory
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.rememberIsTelevision
 import kotlinx.coroutines.delay
@@ -152,6 +153,7 @@ fun PlayerScreen(
     onPlaybackEnded: () -> Unit = {},
     onClose: () -> Unit,
     isMinimized: Boolean = false,
+    canMinimizeOnBack: Boolean = true,
     onMinimize: () -> Unit = onClose,
     onExpand: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -164,6 +166,8 @@ fun PlayerScreen(
     liveArchiveWindowMs: Long = LIVE_TIMESHIFT_WINDOW_MS,
     onSeekLiveTimeshift: (Long) -> Unit = {},
     categoryChannels: List<ChannelItem> = emptyList(),
+    liveCategories: List<PlayerLiveCategory> = emptyList(),
+    onLoadCategoryChannels: (String) -> List<ChannelItem> = { emptyList() },
     onSelectChannel: (ChannelItem) -> Unit = {},
     onDockedMiniPlayerChanged: ((@Composable (isCompactLandscape: Boolean) -> Unit)?) -> Unit = {},
 ) {
@@ -176,7 +180,6 @@ fun PlayerScreen(
     val isTv = rememberIsTelevision()
     val playerFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
-    val channelEdgeFocusRequester = remember { FocusRequester() }
     val prevButtonFocusRequester = remember { FocusRequester() }
     val rewindButtonFocusRequester = remember { FocusRequester() }
     val forwardButtonFocusRequester = remember { FocusRequester() }
@@ -184,7 +187,7 @@ fun PlayerScreen(
     val seekBarFocusRequester = remember { FocusRequester() }
 
     val isLiveChannel = channel.parsedType == StreamContentType.LIVE
-    val showLiveChannelDrawer = isLiveChannel && categoryChannels.isNotEmpty()
+    val showLiveChannelDrawer = isLiveChannel && (categoryChannels.isNotEmpty() || liveCategories.isNotEmpty())
     var isFullscreenRequested by rememberSaveable { mutableStateOf(false) }
     var showEpgDrawer by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
@@ -957,7 +960,7 @@ fun PlayerScreen(
 
     val minimizePlayerAction: () -> Unit = {
         triggerSave()
-        if (isLiveChannel) {
+        if (isLiveChannel && canMinimizeOnBack) {
             onMinimize()
         } else {
             onClose()
@@ -1238,13 +1241,26 @@ fun PlayerScreen(
                             return@onPreviewKeyEvent false
                         }
 
-                        // Controls are hidden: any D-pad direction or OK reveals the controls cleanly
-                        // so the user can immediately navigate left/right/up/down across all player buttons.
+                        // Controls are hidden: Left on Live TV opens the quick Channel List drawer directly;
+                        // other directional/OK keys reveal the broadcast controls overlay cleanly.
                         when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                if (controlsLocked) {
+                                    showLockedPill = true
+                                } else if (showLiveChannelDrawer) {
+                                    showEpgDrawer = false
+                                    showControls = false
+                                    showChannelDrawer = true
+                                    interactionTick++
+                                } else {
+                                    showControls = true
+                                    interactionTick++
+                                }
+                                true
+                            }
                             KeyEvent.KEYCODE_DPAD_CENTER,
                             KeyEvent.KEYCODE_ENTER,
                             KeyEvent.KEYCODE_SPACE,
-                            KeyEvent.KEYCODE_DPAD_LEFT,
                             KeyEvent.KEYCODE_DPAD_RIGHT,
                             KeyEvent.KEYCODE_DPAD_UP,
                             KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -1554,17 +1570,17 @@ fun PlayerScreen(
                             .background(
                                 if (showDockedEpgLayout) {
                                     Brush.verticalGradient(
-                                        0f to Color.Black.copy(alpha = 0.42f),
-                                        0.24f to Color.Transparent,
+                                        0f to Color(0xCC060910),
+                                        0.26f to Color.Transparent,
                                         0.62f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = 0.52f),
+                                        1f to Color(0xD9060910),
                                     )
                                 } else {
                                     Brush.verticalGradient(
-                                        0f to Color.Black.copy(alpha = 0.44f),
+                                        0f to Color(0xCC05080F),
                                         0.22f to Color.Transparent,
-                                        0.68f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = 0.54f),
+                                        0.64f to Color.Transparent,
+                                        1f to Color(0xDF05080F),
                                     )
                                 }
                             )
@@ -1611,46 +1627,6 @@ fun PlayerScreen(
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
 
-                        // Left-Middle Edge Button to open Category Channels Drawer (Live TV only)
-                        if (showLiveChannelDrawer) {
-                            PlayerLeftChannelEdgeButton(
-                                compact = showDockedEpgLayout,
-                                onClick = {
-                                    interactionTick++
-                                    showEpgDrawer = false
-                                    showControls = false
-                                    showChannelDrawer = true
-                                },
-                                buttonFocusRequester = channelEdgeFocusRequester,
-                                focusModifier = Modifier
-                                    .focusProperties {
-                                        left = FocusRequester.Cancel
-                                        right = prevButtonFocusRequester
-                                        if (hasFocusableSeekBar) {
-                                            down = seekBarFocusRequester
-                                        }
-                                    }
-                                    .onPreviewKeyEvent { event ->
-                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                        when (event.nativeKeyEvent.keyCode) {
-                                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                                interactionTick++
-                                                runCatching { prevButtonFocusRequester.requestFocus() }
-                                                true
-                                            }
-                                            KeyEvent.KEYCODE_DPAD_LEFT -> true
-                                            else -> false
-                                        }
-                                    },
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(
-                                        start = if (showDockedEpgLayout) 2.dp else 8.dp,
-                                        bottom = if (showDockedEpgLayout) 22.dp else 0.dp,
-                                    ),
-                            )
-                        }
-
                         // Center Transport Controls Cluster (nudged slightly up in portrait 16:9 so bottom bar stays clear)
                         Row(
                             modifier = Modifier
@@ -1673,11 +1649,7 @@ fun PlayerScreen(
                                 buttonFocusRequester = prevButtonFocusRequester,
                                 focusModifier = Modifier
                                     .focusProperties {
-                                        left = if (showLiveChannelDrawer) {
-                                            channelEdgeFocusRequester
-                                        } else {
-                                            FocusRequester.Cancel
-                                        }
+                                        left = FocusRequester.Cancel
                                         right = if (canSeekTransport) {
                                             rewindButtonFocusRequester
                                         } else {
@@ -1693,7 +1665,9 @@ fun PlayerScreen(
                                             KeyEvent.KEYCODE_DPAD_LEFT -> {
                                                 interactionTick++
                                                 if (showLiveChannelDrawer) {
-                                                    runCatching { channelEdgeFocusRequester.requestFocus() }
+                                                    showEpgDrawer = false
+                                                    showControls = false
+                                                    showChannelDrawer = true
                                                 }
                                                 true
                                             }
@@ -1943,6 +1917,15 @@ fun PlayerScreen(
                                     showEpgDrawer = !showEpgDrawer
                                 }
                             } else null,
+                            showChannelsButton = showLiveChannelDrawer,
+                            onOpenChannels = if (showLiveChannelDrawer) {
+                                {
+                                    interactionTick++
+                                    showEpgDrawer = false
+                                    showControls = false
+                                    showChannelDrawer = true
+                                }
+                            } else null,
                             isLiveTimelineMode = isLiveTimelineMode,
                             canTimeshiftLive = canTimeshiftLive,
                             liveWindowDurationMs = effectiveLiveWindowMs,
@@ -2058,12 +2041,14 @@ fun PlayerScreen(
         }
     }
 
-        // Full-height Left Category Channel Switcher Drawer (Live TV only)
+        // Full-height Left 2-Level Channel & Category Switcher Drawer (Live TV only)
         if (showLiveChannelDrawer) {
             PlayerCategoryChannelDrawerOverlay(
                 visible = showChannelDrawer,
                 currentChannel = channel,
                 channels = categoryChannels,
+                categories = liveCategories,
+                onLoadCategoryChannels = onLoadCategoryChannels,
                 isLandscape = isLandscape,
                 onSelectChannel = { selected ->
                     showChannelDrawer = false

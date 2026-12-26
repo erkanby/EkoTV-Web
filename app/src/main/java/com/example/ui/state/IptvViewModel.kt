@@ -71,6 +71,12 @@ data class PlaylistScrollState(
     val scrollPositions: Map<String, CategoryScrollAnchor> = emptyMap(),
 )
 
+data class PlayerLiveCategory(
+    val id: String,
+    val name: String,
+    val count: Int,
+)
+
 class IptvViewModel(
     private val repository: IptvRepository,
     private val currentUserId: String,
@@ -405,6 +411,84 @@ class IptvViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = emptyList(),
         )
+
+    val activeLiveCategories: StateFlow<List<PlayerLiveCategory>> = combine(
+        _activePlayerChannel,
+        _xtreamCatalogs,
+        channelsState,
+    ) { active, catalogs, chState ->
+        if (active == null || active.parsedType != StreamContentType.LIVE) return@combine emptyList()
+        val catalog = catalogs[active.playlistId]
+            ?: catalogs.values.firstOrNull { cat -> cat.items.any { it.streamUrl == active.streamUrl } }
+        if (catalog != null) {
+            val cats = catalog.categoriesFor(StreamContentType.LIVE)
+            if (cats.isNotEmpty()) {
+                return@combine cats.map { c ->
+                    PlayerLiveCategory(id = c.id, name = c.name, count = c.count)
+                }
+            }
+            val liveItems = catalog.itemsFor(StreamContentType.LIVE)
+            return@combine liveItems.groupBy { it.groupName.ifBlank { "Genel" } }.map { (grp, list) ->
+                PlayerLiveCategory(id = grp, name = grp, count = list.size)
+            }
+        }
+        val cloudLive = (chState as? UiState.Success)?.data.orEmpty()
+            .filter { it.parsedType == StreamContentType.LIVE }
+        cloudLive.groupBy { it.groupName.ifBlank { "Genel" } }.map { (grp, list) ->
+            PlayerLiveCategory(id = grp, name = grp, count = list.size)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList(),
+        )
+
+    fun getLiveChannelsForCategory(categoryId: String): List<ChannelItem> {
+        val active = _activePlayerChannel.value ?: return emptyList()
+        val cloudList = (channelsState.value as? UiState.Success)?.data.orEmpty()
+        val favMap = cloudList.associateBy { it.streamUrl }
+        val catalogs = _xtreamCatalogs.value
+        val catalog = catalogs[active.playlistId]
+            ?: catalogs.values.firstOrNull { cat -> cat.items.any { it.streamUrl == active.streamUrl } }
+
+        if (catalog != null) {
+            val byId = catalog.itemsForCategory(StreamContentType.LIVE, categoryId)
+            val matched = byId.ifEmpty {
+                catalog.itemsFor(StreamContentType.LIVE).filter {
+                    it.groupName.ifBlank { "Genel" }.equals(categoryId, ignoreCase = true)
+                }
+            }
+            return matched.map { p ->
+                val cloud = favMap[p.streamUrl]
+                ChannelItem(
+                    id = cloud?.id ?: M3uParser.channelDocId(p.streamUrl),
+                    userId = currentUserId,
+                    playlistId = catalog.playlistId,
+                    title = p.title,
+                    groupName = p.groupName,
+                    streamUrl = p.streamUrl,
+                    logoUrl = p.logoUrl,
+                    contentType = p.contentType.raw,
+                    rating = p.rating,
+                    releaseYear = p.releaseYear,
+                    plot = p.plot,
+                    externalId = p.externalId,
+                    categoryId = p.categoryId,
+                    favorite = cloud?.favorite ?: false,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    tvArchive = p.tvArchive,
+                    tvArchiveDuration = p.tvArchiveDuration,
+                    epgChannelId = p.epgChannelId,
+                )
+            }
+        }
+        return cloudList.filter {
+            it.parsedType == StreamContentType.LIVE &&
+                it.groupName.ifBlank { "Genel" }.equals(categoryId, ignoreCase = true)
+        }
+    }
 
     private val _selectedDetailItem = MutableStateFlow<ChannelItem?>(null)
     val selectedDetailItem: StateFlow<ChannelItem?> = _selectedDetailItem.asStateFlow()

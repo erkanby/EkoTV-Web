@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -150,8 +151,8 @@ internal data class SelectableTrack(
     val isSelected: Boolean,
 )
 
-internal val GlassSurfaceDark = Color(0xFF0B0F17).copy(alpha = 0.32f)
-internal val GlassSurfaceDock = Color(0xFF0B0F17).copy(alpha = 0.62f)
+internal val GlassSurfaceDark = Color(0xFF0A0E18).copy(alpha = 0.68f)
+internal val GlassSurfaceDock = Color(0xFF090D16).copy(alpha = 0.84f)
 internal val GlassBorderLight = Color.White.copy(alpha = 0.16f)
 
 @Composable
@@ -316,6 +317,28 @@ internal fun PlayerTopHeader(
             }
         }
 
+        // Broadcast Clock pill (fullscreen landscape / TV)
+        if (isLandscape && !isDockedSplitMode) {
+            val clockText = remember(System.currentTimeMillis() / 30_000L) {
+                FormatUtils.formatEpgTime(System.currentTimeMillis())
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = GlassSurfaceDark,
+                border = BorderStroke(1.dp, GlassBorderLight),
+            ) {
+                Text(
+                    text = clockText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = Color.White.copy(alpha = 0.90f),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+
         // Grouped right action glass capsule
         Surface(
             shape = CircleShape,
@@ -440,9 +463,8 @@ internal fun HeroPlayPauseButton(
     )
 
     val primary = MaterialTheme.colorScheme.primary
-    val primaryGlow = primary.copy(alpha = 0.24f)
-    val outerSize = if (compact) 48.dp else 76.dp
-    val innerSize = if (compact) 42.dp else 62.dp
+    val outerSize = if (compact) 50.dp else 80.dp
+    val innerSize = if (compact) 42.dp else 64.dp
 
     Box(
         modifier = modifier
@@ -450,12 +472,20 @@ internal fun HeroPlayPauseButton(
             .scale(scale),
         contentAlignment = Alignment.Center,
     ) {
-        // Outer luminous halo ring
+        // Outer luminous obsidian glass ring
         Box(
             modifier = Modifier
                 .size(outerSize)
                 .clip(CircleShape)
-                .background(primaryGlow),
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            primary.copy(alpha = 0.34f),
+                            Color(0xFF0A0E18).copy(alpha = 0.56f),
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
         )
         Box(
             modifier = Modifier
@@ -464,12 +494,13 @@ internal fun HeroPlayPauseButton(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
+                            Color(0xFFFF7A4D),
                             primary,
-                            primary.copy(alpha = 0.85f),
-                            Color(0xFFFF8C5A),
+                            Color(0xFFE04826),
                         )
                     )
                 )
+                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .tvFocusHighlight(shape = CircleShape)
                 .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
                 .then(focusModifier)
@@ -492,7 +523,7 @@ internal fun HeroPlayPauseButton(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(R.string.cd_play_pause),
                     tint = Color.White,
-                    modifier = Modifier.size(if (compact) 24.dp else 34.dp),
+                    modifier = Modifier.size(if (compact) 24.dp else 36.dp),
                 )
             }
         }
@@ -530,6 +561,8 @@ internal fun PlayerBottomDock(
     showEpgButton: Boolean = false,
     epgDrawerOpen: Boolean = false,
     onToggleEpgDrawer: (() -> Unit)? = null,
+    showChannelsButton: Boolean = false,
+    onOpenChannels: (() -> Unit)? = null,
     isLiveTimelineMode: Boolean = false,
     canTimeshiftLive: Boolean = false,
     liveWindowDurationMs: Long = 2L * 60L * 60L * 1000L,
@@ -622,19 +655,19 @@ internal fun PlayerBottomDock(
             }
         }
 
-        // Transparent Control Dock so the video shines cleanly behind controls
+        // Frosted Obsidian Broadcast Dock on fullscreen; slim transparent strip on portrait docked split
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(0.dp),
-            color = Color.Transparent,
-            border = null,
+            shape = if (isDockedSplitMode) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
+            color = if (isDockedSplitMode) Color.Transparent else Color(0xCC090E18),
+            border = if (isDockedSplitMode) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = if (isDockedSplitMode) 8.dp else 12.dp,
-                        vertical = if (isDockedSplitMode) 0.dp else 4.dp,
+                        horizontal = if (isDockedSplitMode) 8.dp else 16.dp,
+                        vertical = if (isDockedSplitMode) 0.dp else 10.dp,
                     ),
             ) {
                 if (isLiveTimelineMode) {
@@ -858,6 +891,17 @@ internal fun PlayerBottomDock(
                                 .testTag("player_language_button"),
                         )
 
+                        if (showChannelsButton && onOpenChannels != null) {
+                            DockActionChip(
+                                icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                label = stringResource(R.string.channel_drawer_button_label),
+                                contentDescription = stringResource(R.string.cd_channel_list),
+                                highlighted = false,
+                                onClick = onOpenChannels,
+                                modifier = Modifier.testTag("player_channels_dock_button"),
+                            )
+                        }
+
                         if (showEpgButton && onToggleEpgDrawer != null && !isDockedSplitMode) {
                             DockActionChip(
                                 icon = Icons.Rounded.EventNote,
@@ -991,9 +1035,13 @@ internal fun PlayerBottomDock(
         if (isTv) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Yön Tuşları: Gezin  •  Zaman Çubuğu (◀/▶): İleri/Geri Sar  •  CH+/CH-: Kanal  •  Geri: Kapat",
+                text = if (showChannelsButton) {
+                    "◀: Kanallar / Kategoriler  •  ▲▼: Gezin  •  CH+/CH-: Kanal  •  Geri: Kapat"
+                } else {
+                    "Yön Tuşları: Gezin  •  Zaman Çubuğu (◀/▶): İleri/Geri Sar  •  Geri: Kapat"
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.65f),
+                color = Color.White.copy(alpha = 0.68f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1267,10 +1315,10 @@ internal fun SlimPlayerSeekBar(
     }
 }
 
-private val DockChipHeight = 30.dp
+private val DockChipHeight = 32.dp
 private val DockChipShape = RoundedCornerShape(10.dp)
-private val DockChipGlassFill = Color.Black.copy(alpha = 0.24f)
-private val DockChipGlassBorder = Color.White.copy(alpha = 0.18f)
+private val DockChipGlassFill = Color.White.copy(alpha = 0.08f)
+private val DockChipGlassBorder = Color.White.copy(alpha = 0.14f)
 
 @Composable
 internal fun DockActionChip(
