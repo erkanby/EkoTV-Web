@@ -133,6 +133,7 @@ import com.example.data.ActiveCatchUpPlayback
 import com.example.data.ChannelItem
 import com.example.data.StreamContentType
 import com.example.ui.components.FormatUtils
+import com.example.ui.components.rememberLuminousFocusBrush
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.LivePulseRed
 import java.util.Locale
@@ -294,24 +295,6 @@ internal fun PlayerTopHeader(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                    }
-                    if (activeAudioCodec.isNotBlank() && isLandscape && !isDockedSplitMode) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color.White.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                        ) {
-                            Text(
-                                text = activeAudioCodec,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = Color.White.copy(alpha = 0.88f),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                        }
                     }
                 }
             }
@@ -951,6 +934,7 @@ internal fun PlayerBottomDock(
                                     .testTag("player_return_live_button"),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                val returnFocusBrush = rememberLuminousFocusBrush()
                                 Surface(
                                     modifier = Modifier
                                         .height(DockChipHeight)
@@ -958,10 +942,11 @@ internal fun PlayerBottomDock(
                                         .indication(returnInteraction, ripple(bounded = true)),
                                     shape = DockChipShape,
                                     color = LivePulseRed.copy(alpha = 0.88f),
-                                    border = BorderStroke(
-                                        width = if (returnFocused) 2.5.dp else 1.dp,
-                                        color = if (returnFocused) MaterialTheme.colorScheme.secondary else Color.White.copy(alpha = 0.22f),
-                                    ),
+                                    border = if (returnFocused) {
+                                        BorderStroke(1.85.dp, returnFocusBrush)
+                                    } else {
+                                        BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                                    },
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp),
@@ -1000,7 +985,7 @@ internal fun PlayerBottomDock(
                         }
                     }
 
-                    if (activeAudioCodec.isNotBlank() && isTv) {
+                    if (activeAudioCodec.isNotBlank() && (isTv || (isLandscape && !isDockedSplitMode))) {
                         Surface(
                             modifier = Modifier.height(DockChipHeight),
                             shape = DockChipShape,
@@ -1331,6 +1316,7 @@ internal fun DockActionChip(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val focusBrush = rememberLuminousFocusBrush()
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -1347,19 +1333,16 @@ internal fun DockActionChip(
                 .clip(DockChipShape)
                 .indication(interactionSource, ripple(bounded = true)),
             shape = DockChipShape,
-            color = if (highlighted || isFocused) {
-                MaterialTheme.colorScheme.secondary.copy(alpha = if (isFocused) 0.30f else 0.22f)
-            } else {
-                DockChipGlassFill
+            color = when {
+                isFocused -> Color(0xFF243248)
+                highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
+                else -> DockChipGlassFill
             },
-            border = BorderStroke(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = when {
-                    isFocused -> MaterialTheme.colorScheme.secondary
-                    highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.60f)
-                    else -> DockChipGlassBorder
-                },
-            ),
+            border = when {
+                isFocused -> BorderStroke(1.85.dp, focusBrush)
+                highlighted -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f))
+                else -> BorderStroke(1.dp, DockChipGlassBorder)
+            },
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp),

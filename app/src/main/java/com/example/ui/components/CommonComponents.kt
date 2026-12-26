@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -49,11 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -834,25 +842,64 @@ fun CategoryRowCard(
     val latestOnFocused by rememberUpdatedState(onFocused)
     var isFocused by remember { mutableStateOf(false) }
 
-    val containerColor = when {
-        isFocused -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
-        highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val focusProgress by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "cat_focus_progress",
+    )
+    val accentBarHeight by animateDpAsState(
+        targetValue = when {
+            isFocused -> if (compact) 18.dp else 22.dp
+            highlighted -> if (compact) 12.dp else 15.dp
+            else -> 0.dp
+        },
+        animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+        label = "cat_bar_height",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> Color(0xFF1F2A3E)
+            highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = tween(durationMillis = 150),
+        label = "cat_bg",
+    )
+    val focusBorderBrush = rememberLuminousFocusBrush()
+    val accentBarBrush = remember(isFocused, highlighted, primary, secondary) {
+        if (isFocused) {
+            Brush.verticalGradient(listOf(Color.White, secondary, primary))
+        } else {
+            Brush.verticalGradient(listOf(primary, primary.copy(alpha = 0.65f)))
+        }
     }
-    val borderColor = when {
-        isFocused -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.92f)
-        highlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-        else -> Color.White.copy(alpha = 0.06f)
-    }
-    val accentBarColor = when {
-        isFocused -> MaterialTheme.colorScheme.secondary
-        highlighted -> MaterialTheme.colorScheme.primary
-        else -> Color.Transparent
-    }
+
+    val scale = 1f + 0.022f * focusProgress
+    val nudgePx = 4f * focusProgress
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .zIndex(if (isFocused) 2f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = nudgePx
+            }
+            .then(
+                if (focusProgress > 0.02f) {
+                    Modifier.shadow(
+                        elevation = (10f * focusProgress).dp,
+                        shape = shape,
+                        ambientColor = secondary.copy(alpha = 0.55f),
+                        spotColor = primary.copy(alpha = 0.45f),
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .onFocusChanged { state ->
                 val focusedNow = state.isFocused || state.hasFocus
                 if (isFocused != focusedNow) {
@@ -883,71 +930,93 @@ fun CategoryRowCard(
             .clickable(onClick = onClick),
         shape = shape,
         color = containerColor,
-        border = BorderStroke(if (isFocused) 1.75.dp else 1.dp, borderColor),
+        border = when {
+            isFocused -> BorderStroke(1.85.dp, focusBorderBrush)
+            highlighted -> BorderStroke(1.dp, primary.copy(alpha = 0.40f))
+            else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.06f))
+        },
     ) {
-        Row(
-            modifier = Modifier.padding(
-                start = if (compact) 8.dp else 10.dp,
-                end = if (compact) 10.dp else 12.dp,
-                top = if (compact) 9.dp else 12.dp,
-                bottom = if (compact) 9.dp else 12.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (focusProgress > 0.02f) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                0f to secondary.copy(alpha = 0.14f * focusProgress),
+                                0.55f to primary.copy(alpha = 0.08f * focusProgress),
+                                1f to Color.White.copy(alpha = 0.04f * focusProgress),
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(if (compact) 16.dp else 20.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(accentBarColor),
-            )
-
-            Text(
-                text = name,
-                style = if (compact) {
-                    MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (highlighted || isFocused) FontWeight.Bold else FontWeight.Medium,
-                    )
-                } else {
-                    MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = if (highlighted || isFocused) FontWeight.Bold else FontWeight.Medium,
-                    )
-                },
-                color = if (highlighted || isFocused) {
-                    Color.White
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            Surface(
-                shape = RoundedCornerShape(7.dp),
-                color = when {
-                    isFocused -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
-                    highlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                    else -> Color.White.copy(alpha = 0.06f)
-                },
+            Row(
+                modifier = Modifier.padding(
+                    start = if (compact) 8.dp else 10.dp,
+                    end = if (compact) 10.dp else 12.dp,
+                    top = if (compact) 9.dp else 12.dp,
+                    bottom = if (compact) 9.dp else 12.dp,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
             ) {
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = when {
-                        isFocused -> MaterialTheme.colorScheme.secondary
-                        highlighted -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.padding(
-                        horizontal = if (compact) 6.dp else 8.dp,
-                        vertical = if (compact) 2.dp else 3.dp,
-                    ),
+                Box(
+                    modifier = Modifier
+                        .width(3.5.dp)
+                        .height(accentBarHeight)
+                        .clip(RoundedCornerShape(50))
+                        .background(accentBarBrush),
                 )
+
+                Text(
+                    text = name,
+                    style = if (compact) {
+                        MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (highlighted || isFocused) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    } else {
+                        MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (highlighted || isFocused) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    },
+                    color = if (highlighted || isFocused) {
+                        Color.White
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = when {
+                        isFocused -> Color.White.copy(alpha = 0.16f)
+                        highlighted -> primary.copy(alpha = 0.18f)
+                        else -> Color.White.copy(alpha = 0.06f)
+                    },
+                ) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = when {
+                            isFocused -> Color.White
+                            highlighted -> primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(
+                            horizontal = if (compact) 6.dp else 8.dp,
+                            vertical = if (compact) 2.dp else 3.dp,
+                        ),
+                    )
+                }
             }
         }
     }

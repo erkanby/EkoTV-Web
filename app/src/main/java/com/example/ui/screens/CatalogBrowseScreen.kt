@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalOverscrollFactory
@@ -61,11 +64,14 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -879,7 +885,31 @@ fun CatalogBrowseScreen(
                         modifier = Modifier.fillMaxHeight(),
                     )
 
-                    // RIGHT PANE: Category Header + Side-by-side grid items with soft edge fades
+                    // RIGHT PANE: Category Header + Side-by-side grid items with smooth directional glide & edge fades
+                    val activeCatIdx = remember(activeCatStorageKey, sectionCategories) {
+                        if (activeCatStorageKey == BROWSE_ALL_ID) 0
+                        else (sectionCategories.indexOfFirst { it.first == activeCatStorageKey } + 1).coerceAtLeast(0)
+                    }
+                    var lastCatIdx by remember(contentType) { mutableIntStateOf(activeCatIdx) }
+                    val paneAlpha = remember(contentType) { Animatable(1f) }
+                    val paneOffsetY = remember(contentType) { Animatable(0f) }
+                    val glideDistancePx = with(LocalDensity.current) { 20.dp.toPx() }
+
+                    LaunchedEffect(activeCatStorageKey) {
+                        if (activeCatIdx != lastCatIdx) {
+                            val movingDown = activeCatIdx > lastCatIdx
+                            lastCatIdx = activeCatIdx
+                            paneAlpha.snapTo(0.28f)
+                            paneOffsetY.snapTo(if (movingDown) glideDistancePx else -glideDistancePx)
+                            launch {
+                                paneAlpha.animateTo(1f, tween(durationMillis = 190, easing = FastOutSlowInEasing))
+                            }
+                            launch {
+                                paneOffsetY.animateTo(0f, tween(durationMillis = 210, easing = FastOutSlowInEasing))
+                            }
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -887,7 +917,12 @@ fun CatalogBrowseScreen(
                     ) {
                     LazyColumn(
                         state = splitGridListState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = paneAlpha.value
+                                translationY = paneOffsetY.value
+                            },
                         contentPadding = PaddingValues(
                             top = 12.dp,
                             bottom = if (isCompactLandscape) 24.dp else 48.dp,
@@ -1151,16 +1186,21 @@ fun CatalogBrowseScreen(
                         }
                 }
 
+                val phoneEdgeFadeBg = MaterialTheme.colorScheme.background
                 if (showingCategories) {
-                    LazyColumn(
-                        state = phoneCategoryListState,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .widthIn(max = 680.dp),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                            LazyColumn(
+                                state = phoneCategoryListState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = 10.dp, bottom = 104.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
                         if (playlists.size > 1) {
                             item(key = "playlist_filter_row") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1215,6 +1255,22 @@ fun CatalogBrowseScreen(
                                 },
                             )
                         }
+                    }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(14.dp)
+                                .align(Alignment.TopCenter)
+                                .background(Brush.verticalGradient(listOf(phoneEdgeFadeBg, Color.Transparent))),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, phoneEdgeFadeBg))),
+                        )
                     }
                 } else {
                     LazyColumn(
