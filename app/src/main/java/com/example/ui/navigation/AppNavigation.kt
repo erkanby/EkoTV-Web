@@ -69,7 +69,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import android.content.Context
@@ -80,7 +79,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -161,7 +159,6 @@ fun AppRoot() {
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun AuthenticatedAppShell(
     currentUserId: String,
@@ -243,7 +240,6 @@ private fun AuthenticatedAppShell(
     }
 
     val isTv = rememberIsTelevision()
-    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val rootContext = LocalContext.current
     val rootView = LocalView.current
@@ -258,18 +254,15 @@ private fun AuthenticatedAppShell(
         isOnLiveTab &&
         dockedMiniPlayer != null
 
-    // Globally dismiss soft keyboard and clear stale focus whenever Player/Detail overlays open or tab changes
+    // Dismiss soft keyboard (without clearing TV focus) whenever Player/Detail overlays open or leaving Search
     LaunchedEffect(
         isOverlayOpen,
         playerChannel?.id,
         isPlayerMinimized,
         selectedDetailItem?.id,
         currentTab,
-        showPlaylists,
-        showProfile,
     ) {
         if (isOverlayOpen || currentTab != AppTab.SEARCH) {
-            focusManager.clearFocus(force = true)
             keyboardController?.hide()
             val imm = rootContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.hideSoftInputFromWindow(rootView.windowToken, 0)
@@ -297,14 +290,7 @@ private fun AuthenticatedAppShell(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .focusProperties {
-                    canFocus = !isOverlayOpen
-                    enter = { if (isOverlayOpen) FocusRequester.Cancel else FocusRequester.Default }
-                },
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactLandscape = !isTv && maxWidth >= 560.dp && maxHeight < 500.dp
             val useRail = isTv || maxWidth >= 600.dp || isCompactLandscape
 

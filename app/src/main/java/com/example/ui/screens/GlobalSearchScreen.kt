@@ -120,16 +120,20 @@ fun GlobalSearchScreen(
     val context = LocalContext.current
     val view = LocalView.current
 
-    val dismissKeyboard: () -> Unit = {
-        focusManager.clearFocus(force = true)
+    val hideImeOnly: () -> Unit = {
         keyboardController?.hide()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
+    val dismissKeyboard: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        hideImeOnly()
+    }
+
     LaunchedEffect(isOverlayOpen) {
         if (isOverlayOpen) {
-            dismissKeyboard()
+            hideImeOnly()
         }
     }
 
@@ -353,7 +357,9 @@ fun GlobalSearchScreen(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 ),
-                                modifier = Modifier.testTag("search_filter_all"),
+                                modifier = Modifier
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .testTag("search_filter_all"),
                             )
                         }
                         item(key = "chip_live") {
@@ -371,7 +377,9 @@ fun GlobalSearchScreen(
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 ),
-                                modifier = Modifier.testTag("search_filter_live"),
+                                modifier = Modifier
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .testTag("search_filter_live"),
                             )
                         }
                         item(key = "chip_series") {
@@ -389,7 +397,9 @@ fun GlobalSearchScreen(
                                     selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 ),
-                                modifier = Modifier.testTag("search_filter_series"),
+                                modifier = Modifier
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .testTag("search_filter_series"),
                             )
                         }
                         item(key = "chip_movies") {
@@ -407,7 +417,9 @@ fun GlobalSearchScreen(
                                     selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                     selectedLeadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                 ),
-                                modifier = Modifier.testTag("search_filter_movies"),
+                                modifier = Modifier
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .testTag("search_filter_movies"),
                             )
                         }
                     }
@@ -854,9 +866,8 @@ private fun LazyListScope.searchLiveGridItems(
                     },
                     onToggleFavorite = { onToggleFavorite(channel) },
                     compact = compact,
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusProperties { this.canFocus = canFocus },
+                    cardFocusModifier = Modifier.focusProperties { this.canFocus = canFocus },
+                    modifier = Modifier.weight(1f),
                 )
             }
             repeat(cols - rowItems.size) {
@@ -888,9 +899,8 @@ private fun LazyListScope.searchPosterGridItems(
                     channel = channel,
                     onClick = { onSelectChannel(channel) },
                     onToggleFavorite = { onToggleFavorite(channel) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusProperties { this.canFocus = canFocus },
+                    cardFocusModifier = Modifier.focusProperties { this.canFocus = canFocus },
+                    modifier = Modifier.weight(1f),
                 )
             }
             repeat(cols - rowItems.size) {
