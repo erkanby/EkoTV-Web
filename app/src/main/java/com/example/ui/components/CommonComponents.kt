@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -382,6 +383,7 @@ fun PosterMediaCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    cardFocusModifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(18.dp)
     val haptic = LocalHapticFeedback.current
@@ -389,6 +391,7 @@ fun PosterMediaCard(
         modifier = modifier
             .tvFocusHighlight(shape = shape, focusedScale = 1.03f)
             .clip(shape)
+            .then(cardFocusModifier)
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(
@@ -485,11 +488,14 @@ fun PosterMediaCard(
                             )
                         }
                     }
+                    val isTv = rememberIsTelevision()
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(32.dp)
                             .clip(CircleShape)
+                            .focusProperties { canFocus = !isTv }
+                            .tvFocusHighlight(shape = CircleShape)
                             .clickable(onClick = onToggleFavorite)
                             .testTag("poster_fav_${channel.id}"),
                         contentAlignment = Alignment.Center,
@@ -819,8 +825,9 @@ fun CategoryRowCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     onFocused: (() -> Unit)? = null,
+    cardFocusModifier: Modifier = Modifier,
 ) {
-    val corner = if (compact) 12.dp else 16.dp
+    val corner = if (compact) 11.dp else 16.dp
     val latestOnFocused by rememberUpdatedState(onFocused)
     Surface(
         modifier = modifier
@@ -849,6 +856,7 @@ fun CategoryRowCard(
             )
             .tvFocusHighlight(shape = RoundedCornerShape(corner))
             .clip(RoundedCornerShape(corner))
+            .then(cardFocusModifier)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(corner),
         color = if (highlighted) {
@@ -934,13 +942,16 @@ fun LiveChannelGridCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    cardFocusModifier: Modifier = Modifier,
 ) {
+    val isTv = rememberIsTelevision()
     val shape = RoundedCornerShape(if (compact) 11.dp else 13.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .tvFocusHighlight(shape = shape)
             .clip(shape)
+            .then(cardFocusModifier)
             .clickable(onClick = onPlay)
             .testTag("live_grid_card_${channel.id}"),
         shape = shape,
@@ -1012,6 +1023,8 @@ fun LiveChannelGridCard(
                     .minimumInteractiveComponentSize()
                     .size(28.dp)
                     .clip(CircleShape)
+                    .focusProperties { canFocus = !isTv }
+                    .tvFocusHighlight(shape = CircleShape)
                     .clickable(onClick = onToggleFavorite)
                     .testTag("live_grid_fav_${channel.id}"),
                 contentAlignment = Alignment.Center,

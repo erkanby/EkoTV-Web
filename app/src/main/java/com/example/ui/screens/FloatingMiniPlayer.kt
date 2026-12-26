@@ -125,7 +125,7 @@ internal fun DockedInlineMiniPlayer(
 
         if (useWideShowcase) {
             val cardHeight = when {
-                isTv -> 216.dp
+                isTv -> 176.dp
                 isCompactLandscape -> 124.dp
                 else -> 186.dp
             }

@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -85,6 +86,7 @@ import com.example.data.IptvRepository
 import com.example.data.StreamContentType
 import com.example.data.XtreamCatalogCache
 import com.example.ui.components.rememberIsTelevision
+import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AddPlaylistBottomSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CatalogBrowseScreen
@@ -182,6 +184,7 @@ private fun AuthenticatedAppShell(
     val activeChannelEpgState by viewModel.activeChannelEpgState.collectAsStateWithLifecycle()
     val activeCatchUp by viewModel.activeCatchUp.collectAsStateWithLifecycle()
     val activeChannelSupportsTimeshift by viewModel.activeChannelSupportsTimeshift.collectAsStateWithLifecycle()
+    val activeLiveArchiveWindowMs by viewModel.activeLiveArchiveWindowMs.collectAsStateWithLifecycle()
     val activeCategoryChannels by viewModel.activeCategoryChannels.collectAsStateWithLifecycle()
     val selectedDetailItem by viewModel.selectedDetailItem.collectAsStateWithLifecycle()
     val seriesDetailState by viewModel.seriesDetailState.collectAsStateWithLifecycle()
@@ -224,6 +227,13 @@ private fun AuthenticatedAppShell(
     var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean) -> Unit)?>(null) }
     val isInVodOrSeriesMenu = !showProfile && !showPlaylists &&
         (currentTab == AppTab.SERIES || currentTab == AppTab.MOVIES)
+    val isPlayerFullscreen = playerChannel != null && !isPlayerMinimized
+    val isOverlayOpen = isPlayerFullscreen || selectedDetailItem != null
+    val isShowingInlineMiniPlayer = playerChannel != null &&
+        playerChannel.parsedType == StreamContentType.LIVE &&
+        isPlayerMinimized &&
+        !isInVodOrSeriesMenu &&
+        dockedMiniPlayer != null
 
     LaunchedEffect(playerChannel == null) {
         if (playerChannel == null) {
@@ -401,7 +411,10 @@ private fun AuthenticatedAppShell(
                                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                             ),
-                                            modifier = Modifier.testTag("rail_${tab.route}"),
+                                            modifier = Modifier
+                                                .focusProperties { canFocus = !isOverlayOpen }
+                                                .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                                                .testTag("rail_${tab.route}"),
                                         )
                                     }
                                 }
@@ -419,12 +432,7 @@ private fun AuthenticatedAppShell(
                             ),
                     ) {
                         val inlineMiniPlayer = dockedMiniPlayer
-                        if (playerChannel != null &&
-                            playerChannel.parsedType == StreamContentType.LIVE &&
-                            isPlayerMinimized &&
-                            !isInVodOrSeriesMenu &&
-                            inlineMiniPlayer != null
-                        ) {
+                        if (isShowingInlineMiniPlayer && inlineMiniPlayer != null) {
                             inlineMiniPlayer(isCompactLandscape)
                         }
 
@@ -549,6 +557,9 @@ private fun AuthenticatedAppShell(
                                     },
                                     initialScrollState = viewModel.getBrowseScrollState(StreamContentType.LIVE),
                                     onUpdateScrollState = { fn -> viewModel.updateBrowseScrollState(StreamContentType.LIVE, fn) },
+                                    isOverlayOpen = isOverlayOpen,
+                                    hasInlineMiniPlayer = isShowingInlineMiniPlayer,
+                                    activePlayingChannelId = playerChannel?.id,
                                 )
 
                                 AppTab.SERIES.name -> CatalogBrowseScreen(
@@ -577,6 +588,9 @@ private fun AuthenticatedAppShell(
                                     },
                                     initialScrollState = viewModel.getBrowseScrollState(StreamContentType.SERIES),
                                     onUpdateScrollState = { fn -> viewModel.updateBrowseScrollState(StreamContentType.SERIES, fn) },
+                                    isOverlayOpen = isOverlayOpen,
+                                    hasInlineMiniPlayer = false,
+                                    activePlayingChannelId = null,
                                 )
 
                                 AppTab.MOVIES.name -> CatalogBrowseScreen(
@@ -605,6 +619,9 @@ private fun AuthenticatedAppShell(
                                     },
                                     initialScrollState = viewModel.getBrowseScrollState(StreamContentType.VOD),
                                     onUpdateScrollState = { fn -> viewModel.updateBrowseScrollState(StreamContentType.VOD, fn) },
+                                    isOverlayOpen = isOverlayOpen,
+                                    hasInlineMiniPlayer = false,
+                                    activePlayingChannelId = null,
                                 )
 
                                 AppTab.FAVORITES.name -> FavoritesScreen(
@@ -654,6 +671,7 @@ private fun AuthenticatedAppShell(
                 onReturnToLive = viewModel::returnToLiveStream,
                 onRefreshEpg = viewModel::refreshActiveChannelEpg,
                 supportsLiveTimeshift = activeChannelSupportsTimeshift,
+                liveArchiveWindowMs = activeLiveArchiveWindowMs,
                 onSeekLiveTimeshift = viewModel::seekLiveTimeshift,
                 categoryChannels = activeCategoryChannels,
                 onSelectChannel = viewModel::selectChannelFromPlayer,

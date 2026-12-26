@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -47,10 +48,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -74,6 +82,7 @@ import com.example.ui.components.LiveChannelGridCard
 import com.example.ui.components.PosterMediaCard
 import com.example.ui.components.TopPlaylistsButton
 import com.example.ui.components.TopProfileAvatarButton
+import com.example.ui.components.rememberIsTelevision
 import com.example.ui.state.BrowseScrollState
 import com.example.ui.state.CategoryScrollAnchor
 
@@ -103,8 +112,12 @@ fun CatalogBrowseScreen(
     onOpenProfile: () -> Unit,
     initialScrollState: BrowseScrollState = BrowseScrollState(),
     onUpdateScrollState: ((BrowseScrollState) -> BrowseScrollState) -> Unit = {},
+    isOverlayOpen: Boolean = false,
+    hasInlineMiniPlayer: Boolean = false,
+    activePlayingChannelId: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val isTv = rememberIsTelevision()
     var selectedPlaylistFilterId by rememberSaveable(contentType) {
         mutableStateOf(initialScrollState.selectedPlaylistFilterId)
     }
@@ -113,6 +126,19 @@ fun CatalogBrowseScreen(
     }
     var visibleLimit by rememberSaveable(contentType) {
         mutableIntStateOf(initialScrollState.visibleLimit.coerceAtLeast(BROWSE_PAGE_SIZE))
+    }
+    var lastSelectedItemId by rememberSaveable(contentType) {
+        mutableStateOf(initialScrollState.lastSelectedItemId)
+    }
+    var suppressCategoryFocusSwitch by remember(contentType) {
+        mutableStateOf(true)
+    }
+
+    LaunchedEffect(contentType) {
+        delay(350L)
+        if (!isOverlayOpen) {
+            suppressCategoryFocusSwitch = false
+        }
     }
 
     val scrollStateRef = remember(contentType) { ScrollStateHolder(initialScrollState) }
@@ -125,13 +151,14 @@ fun CatalogBrowseScreen(
         }
 
     // Sync filter metadata back to ViewModel without clobbering visibleLimit on re-entry/rotation
-    LaunchedEffect(selectedPlaylistFilterId, selectedCategoryKey, visibleLimit) {
+    LaunchedEffect(selectedPlaylistFilterId, selectedCategoryKey, visibleLimit, lastSelectedItemId) {
         updateScrollState { state ->
             state.copy(
                 selectedPlaylistFilterId = selectedPlaylistFilterId,
                 selectedCategoryKey = selectedCategoryKey,
                 searchQuery = "",
                 visibleLimit = visibleLimit,
+                lastSelectedItemId = lastSelectedItemId,
             )
         }
     }
@@ -276,6 +303,29 @@ fun CatalogBrowseScreen(
 
     val filteredTotalCount = filteredRawEntries.size
 
+    // Ensure the active playing channel or last-selected item is within visibleLimit after zapping/returning
+    LaunchedEffect(activePlayingChannelId, lastSelectedItemId, filteredRawEntries.size) {
+        val desiredId = (if (contentType == StreamContentType.LIVE && !activePlayingChannelId.isNullOrBlank()) {
+            activePlayingChannelId
+        } else {
+            lastSelectedItemId
+        }).takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+
+        if (filteredRawEntries.size <= visibleLimit) return@LaunchedEffect
+        val matchIdx = filteredRawEntries.indexOfFirst { entry ->
+            when (entry) {
+                is BrowseRawEntry.Cloud -> entry.channel.id == desiredId
+                is BrowseRawEntry.Xtream -> {
+                    val overlayId = overlayByUrl[entry.parsed.streamUrl]?.id
+                    overlayId == desiredId || M3uParser.channelDocId(entry.parsed.streamUrl) == desiredId
+                }
+            }
+        }
+        if (matchIdx >= visibleLimit) {
+            visibleLimit = ((matchIdx / BROWSE_PAGE_SIZE) + 1) * BROWSE_PAGE_SIZE
+        }
+    }
+
     // Materialize ONLY the visible slice (<= visibleLimit) into ChannelItem with cloud favorite/progress overlays
     val displayedItems = remember(filteredRawEntries, visibleLimit, overlayByUrl, playlistUserIds) {
         val slice = filteredRawEntries.take(visibleLimit)
@@ -359,8 +409,8 @@ fun CatalogBrowseScreen(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val isCompactLandscape = maxWidth >= 520.dp && maxHeight < 500.dp
-        val isSplitPane = maxWidth >= 660.dp || isCompactLandscape
+        val isCompactLandscape = !isTv && maxWidth >= 520.dp && maxHeight < 500.dp
+        val isSplitPane = isTv || maxWidth >= 660.dp || isCompactLandscape
         val posterCols = if (maxWidth >= 1040.dp) 4 else if (isSplitPane) 3 else 2
         val liveCols = if (maxWidth >= 1040.dp) 3 else if (isCompactLandscape && maxWidth >= 780.dp) 3 else 2
         val horizontalPad = if (isCompactLandscape) 10.dp else if (isSplitPane) 20.dp else 16.dp
@@ -376,7 +426,8 @@ fun CatalogBrowseScreen(
                 .fillMaxSize()
                 .padding(horizontal = horizontalPad),
         ) {
-            // Top Header: Compact single-row bar on phone landscape, generous header on portrait/tablet
+            // Top Header: Hidden on TV while the inline Live TV showcase occupies the top band so categories & channels have full room
+            if (!(isTv && hasInlineMiniPlayer)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -462,6 +513,7 @@ fun CatalogBrowseScreen(
                         onClick = onOpenProfile,
                     )
                 }
+            }
             }
 
             if (isSyncingAny) {
@@ -588,6 +640,61 @@ fun CatalogBrowseScreen(
                     initialFirstVisibleItemScrollOffset = scrollStateRef.value.categoryScrollOffset,
                 )
                 val splitGridListState = rememberLazyListState()
+                val selectedCategoryFocusRequester = remember { FocusRequester() }
+                val restoreItemFocusRequester = remember { FocusRequester() }
+                val selectedCatRowKey = remember(selectedCategoryKey) {
+                    if (selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID) {
+                        "split_cat_all"
+                    } else {
+                        "scat_$selectedCategoryKey"
+                    }
+                }
+                val targetRestoreItemId = remember(contentType, activePlayingChannelId, lastSelectedItemId, displayed) {
+                    when {
+                        contentType == StreamContentType.LIVE &&
+                            !activePlayingChannelId.isNullOrBlank() &&
+                            displayed.any { it.id == activePlayingChannelId } -> activePlayingChannelId
+                        lastSelectedItemId.isNotBlank() &&
+                            displayed.any { it.id == lastSelectedItemId } -> lastSelectedItemId
+                        else -> ""
+                    }
+                }
+
+                // Guard against stray TV focus jumping to "Tümü" when PlayerScreen or MediaDetailSheet opens/closes,
+                // and immediately restore TV focus right onto the exact channel/movie/series card on Back.
+                var wasOverlayOpen by remember(contentType) { mutableStateOf(isOverlayOpen) }
+                LaunchedEffect(isOverlayOpen) {
+                    if (isOverlayOpen) {
+                        suppressCategoryFocusSwitch = true
+                        wasOverlayOpen = true
+                    } else if (wasOverlayOpen) {
+                        wasOverlayOpen = false
+                        suppressCategoryFocusSwitch = true
+                        if (targetRestoreItemId.isNotBlank()) {
+                            val flatIdx = displayed.indexOfFirst { it.id == targetRestoreItemId }
+                            if (flatIdx >= 0) {
+                                val targetRowIdx = flatIdx / cols.coerceAtLeast(1) + 1
+                                val alreadyVisible = splitGridListState.layoutInfo.visibleItemsInfo.any {
+                                    it.index == targetRowIdx
+                                }
+                                if (!alreadyVisible) {
+                                    splitGridListState.scrollToItem(targetRowIdx, 0)
+                                }
+                            }
+                        }
+                        delay(90L)
+                        val restored = if (targetRestoreItemId.isNotBlank()) {
+                            runCatching { restoreItemFocusRequester.requestFocus() }.isSuccess
+                        } else {
+                            false
+                        }
+                        if (!restored) {
+                            runCatching { selectedCategoryFocusRequester.requestFocus() }
+                        }
+                        delay(240L)
+                        suppressCategoryFocusSwitch = false
+                    }
+                }
 
                 // Restore split-pane category list position once when categories become available
                 var splitCatRestored by remember(contentType, selectedPlaylistFilterId) { mutableStateOf(false) }
@@ -697,23 +804,45 @@ fun CatalogBrowseScreen(
                         verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 8.dp),
                     ) {
                         item(key = "split_cat_all") {
+                            val isAllSelected = selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID
                             CategoryRowCard(
                                 name = "Tümü",
                                 count = totalSectionCount,
-                                highlighted = selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID,
+                                highlighted = isAllSelected,
                                 onClick = { selectCategory(BROWSE_ALL_ID) },
-                                onFocused = { selectCategory(BROWSE_ALL_ID) },
+                                onFocused = {
+                                    if (!suppressCategoryFocusSwitch) {
+                                        selectCategory(BROWSE_ALL_ID)
+                                    }
+                                },
                                 compact = isCompactLandscape,
+                                cardFocusModifier = Modifier
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .then(
+                                        if (isAllSelected) Modifier.focusRequester(selectedCategoryFocusRequester)
+                                        else Modifier
+                                    ),
                             )
                         }
                         items(sectionCategories, key = { (key, _) -> "scat_$key" }) { (key, cat) ->
+                            val isCatSelected = selectedCategoryKey == key
                             CategoryRowCard(
                                 name = cat.name,
                                 count = cat.count,
-                                highlighted = selectedCategoryKey == key,
+                                highlighted = isCatSelected,
                                 onClick = { selectCategory(key) },
-                                onFocused = { selectCategory(key) },
+                                onFocused = {
+                                    if (!suppressCategoryFocusSwitch) {
+                                        selectCategory(key)
+                                    }
+                                },
                                 compact = isCompactLandscape,
+                                cardFocusModifier = Modifier
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .then(
+                                        if (isCatSelected) Modifier.focusRequester(selectedCategoryFocusRequester)
+                                        else Modifier
+                                    ),
                             )
                         }
                     }
@@ -778,29 +907,66 @@ fun CatalogBrowseScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
                                 ) {
-                                    rowItems.forEach { item ->
+                                    rowItems.forEachIndexed { colIndex, item ->
                                         val handleSelect = {
+                                            lastSelectedItemId = item.id
                                             updateScrollState { state ->
-                                                val prev = state.categoryPositions[activeCatStorageKey]
-                                                val anchor = prev?.takeIf { it.anchorItemId.isNotBlank() }
-                                                    ?: CategoryScrollAnchor(
-                                                        anchorItemId = item.id,
-                                                        rawIndex = splitGridListState.firstVisibleItemIndex,
-                                                        rawOffset = splitGridListState.firstVisibleItemScrollOffset,
-                                                        cols = cols,
-                                                        isSplitPane = true,
-                                                    )
+                                                val anchor = CategoryScrollAnchor(
+                                                    anchorItemId = item.id,
+                                                    rawIndex = splitGridListState.firstVisibleItemIndex,
+                                                    rawOffset = splitGridListState.firstVisibleItemScrollOffset,
+                                                    cols = cols,
+                                                    isSplitPane = true,
+                                                )
                                                 state.copy(
-                                                    categoryPositions = state.categoryPositions + (activeCatStorageKey to anchor)
+                                                    lastSelectedItemId = item.id,
+                                                    categoryPositions = state.categoryPositions + (activeCatStorageKey to anchor),
                                                 )
                                             }
                                             onSelectChannel(item)
                                         }
+                                        val isRestoreTarget = item.id == targetRestoreItemId
+                                        val cardFocusMod = Modifier
+                                            .focusProperties {
+                                                canFocus = !isOverlayOpen
+                                                if (colIndex == 0 &&
+                                                    splitCategoryListState.layoutInfo.visibleItemsInfo.any { it.key == selectedCatRowKey }
+                                                ) {
+                                                    left = selectedCategoryFocusRequester
+                                                }
+                                            }
+                                            .then(
+                                                if (isRestoreTarget) Modifier.focusRequester(restoreItemFocusRequester)
+                                                else Modifier
+                                            )
+                                            .then(
+                                                if (colIndex == 0) {
+                                                    Modifier.onPreviewKeyEvent { event ->
+                                                        if (event.type == KeyEventType.KeyDown &&
+                                                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                                        ) {
+                                                            val catVisible = splitCategoryListState.layoutInfo.visibleItemsInfo.any {
+                                                                it.key == selectedCatRowKey
+                                                            }
+                                                            if (catVisible) {
+                                                                runCatching { selectedCategoryFocusRequester.requestFocus() }.isSuccess
+                                                            } else {
+                                                                false
+                                                            }
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                         if (showPosterGrid) {
                                             PosterMediaCard(
                                                 channel = item,
                                                 onClick = handleSelect,
                                                 onToggleFavorite = { onToggleFavorite(item) },
+                                                cardFocusModifier = cardFocusMod,
                                                 modifier = Modifier.weight(1f),
                                             )
                                         } else {
@@ -809,6 +975,7 @@ fun CatalogBrowseScreen(
                                                 onPlay = handleSelect,
                                                 onToggleFavorite = { onToggleFavorite(item) },
                                                 compact = isCompactLandscape,
+                                                cardFocusModifier = cardFocusMod,
                                                 modifier = Modifier.weight(1f),
                                             )
                                         }
@@ -1099,27 +1266,29 @@ fun CatalogBrowseScreen(
                                 ) {
                                     rowItems.forEach { item ->
                                         val handleSelect = {
+                                            lastSelectedItemId = item.id
                                             updateScrollState { state ->
-                                                val prev = state.categoryPositions[activeCatStorageKey]
-                                                val anchor = prev?.takeIf { it.anchorItemId.isNotBlank() }
-                                                    ?: CategoryScrollAnchor(
-                                                        anchorItemId = item.id,
-                                                        rawIndex = phoneItemsListState.firstVisibleItemIndex,
-                                                        rawOffset = phoneItemsListState.firstVisibleItemScrollOffset,
-                                                        cols = 2,
-                                                        isSplitPane = false,
-                                                    )
+                                                val anchor = CategoryScrollAnchor(
+                                                    anchorItemId = item.id,
+                                                    rawIndex = phoneItemsListState.firstVisibleItemIndex,
+                                                    rawOffset = phoneItemsListState.firstVisibleItemScrollOffset,
+                                                    cols = 2,
+                                                    isSplitPane = false,
+                                                )
                                                 state.copy(
-                                                    categoryPositions = state.categoryPositions + (activeCatStorageKey to anchor)
+                                                    lastSelectedItemId = item.id,
+                                                    categoryPositions = state.categoryPositions + (activeCatStorageKey to anchor),
                                                 )
                                             }
                                             onSelectChannel(item)
                                         }
+                                        val phoneFocusMod = Modifier.focusProperties { canFocus = !isOverlayOpen }
                                         if (showPosterGrid) {
                                             PosterMediaCard(
                                                 channel = item,
                                                 onClick = handleSelect,
                                                 onToggleFavorite = { onToggleFavorite(item) },
+                                                cardFocusModifier = phoneFocusMod,
                                                 modifier = Modifier.weight(1f),
                                             )
                                         } else {
@@ -1127,6 +1296,7 @@ fun CatalogBrowseScreen(
                                                 channel = item,
                                                 onPlay = handleSelect,
                                                 onToggleFavorite = { onToggleFavorite(item) },
+                                                cardFocusModifier = phoneFocusMod,
                                                 modifier = Modifier.weight(1f),
                                             )
                                         }

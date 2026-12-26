@@ -54,10 +54,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import android.view.KeyEvent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -76,6 +83,8 @@ internal fun PlayerLeftChannelEdgeButton(
     compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    buttonFocusRequester: FocusRequester? = null,
+    focusModifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -84,6 +93,8 @@ internal fun PlayerLeftChannelEdgeButton(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
+            .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
+            .then(focusModifier)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -180,6 +191,7 @@ internal fun PlayerCategoryChannelDrawerOverlay(
                 shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
             ) {
                 PlayerCategoryChannelDrawerContent(
+                    visible = visible,
                     currentChannel = currentChannel,
                     channels = channels,
                     onSelectChannel = onSelectChannel,
@@ -192,20 +204,25 @@ internal fun PlayerCategoryChannelDrawerOverlay(
 
 @Composable
 private fun PlayerCategoryChannelDrawerContent(
+    visible: Boolean,
     currentChannel: ChannelItem,
     channels: List<ChannelItem>,
     onSelectChannel: (ChannelItem) -> Unit,
     onClose: () -> Unit,
 ) {
     val listState = rememberLazyListState()
-
-    LaunchedEffect(currentChannel.streamUrl, channels.size) {
-        val activeIndex = channels.indexOfFirst {
+    val activeRowFocusRequester = remember { FocusRequester() }
+    val activeIndex = remember(currentChannel.id, currentChannel.streamUrl, channels) {
+        channels.indexOfFirst {
             it.id == currentChannel.id || it.streamUrl == currentChannel.streamUrl
-        }
-        if (activeIndex >= 0) {
-            listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
-        }
+        }.let { if (it >= 0) it else 0 }
+    }
+
+    LaunchedEffect(visible, currentChannel.streamUrl, channels.size) {
+        if (!visible || channels.isEmpty()) return@LaunchedEffect
+        listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
+        delay(90L)
+        runCatching { activeRowFocusRequester.requestFocus() }
     }
 
     val headerTitle = currentChannel.groupName.ifBlank {
@@ -271,7 +288,17 @@ private fun PlayerCategoryChannelDrawerContent(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                        ) {
+                            onClose()
+                            true
+                        } else {
+                            false
+                        }
+                    },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -284,6 +311,7 @@ private fun PlayerCategoryChannelDrawerContent(
                         index = index + 1,
                         channel = item,
                         isCurrent = isCurrent,
+                        rowFocusRequester = if (index == activeIndex) activeRowFocusRequester else null,
                         onClick = { onSelectChannel(item) },
                     )
                 }
@@ -297,6 +325,7 @@ private fun PlayerDrawerChannelRow(
     index: Int,
     channel: ChannelItem,
     isCurrent: Boolean,
+    rowFocusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -306,6 +335,7 @@ private fun PlayerDrawerChannelRow(
             .heightIn(min = 50.dp)
             .tvFocusHighlight(shape = shape)
             .clip(shape)
+            .then(if (rowFocusRequester != null) Modifier.focusRequester(rowFocusRequester) else Modifier)
             .clickable(onClick = onClick)
             .testTag("drawer_channel_${channel.id}"),
         shape = shape,

@@ -161,6 +161,7 @@ fun PlayerScreen(
     onReturnToLive: () -> Unit = {},
     onRefreshEpg: () -> Unit = {},
     supportsLiveTimeshift: Boolean = false,
+    liveArchiveWindowMs: Long = LIVE_TIMESHIFT_WINDOW_MS,
     onSeekLiveTimeshift: (Long) -> Unit = {},
     categoryChannels: List<ChannelItem> = emptyList(),
     onSelectChannel: (ChannelItem) -> Unit = {},
@@ -177,12 +178,17 @@ fun PlayerScreen(
     val playPauseFocusRequester = remember { FocusRequester() }
     val channelEdgeFocusRequester = remember { FocusRequester() }
     val prevButtonFocusRequester = remember { FocusRequester() }
+    val rewindButtonFocusRequester = remember { FocusRequester() }
+    val forwardButtonFocusRequester = remember { FocusRequester() }
     val nextButtonFocusRequester = remember { FocusRequester() }
+    val seekBarFocusRequester = remember { FocusRequester() }
 
     val isLiveChannel = channel.parsedType == StreamContentType.LIVE
+    val showLiveChannelDrawer = isLiveChannel && categoryChannels.isNotEmpty()
     var isFullscreenRequested by rememberSaveable { mutableStateOf(false) }
     var showEpgDrawer by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
+    var showTimeJumpDialog by remember { mutableStateOf(false) }
     var useCatchUpFallbackUrl by remember(activeCatchUp) { mutableStateOf(false) }
 
     // Portrait mobile Live TV shows docked 16:9 video on top + unified EPG list underneath
@@ -231,20 +237,39 @@ fun PlayerScreen(
 
     val canTimeshiftLive = isLiveChannel && (supportsLiveTimeshift || hasNativeLiveDvr)
     val isLiveTimelineMode = isLiveChannel && (activeCatchUp == null || activeCatchUp.isLiveTimeshift)
+    val effectiveLiveWindowMs = when {
+        supportsLiveTimeshift -> liveArchiveWindowMs.coerceAtLeast(LIVE_TIMESHIFT_WINDOW_MS)
+        hasNativeLiveDvr && nativeLiveDvrDurationMs > 0L -> nativeLiveDvrDurationMs
+        else -> LIVE_TIMESHIFT_WINDOW_MS
+    }
+    val effectiveVodDurationMs = when {
+        durationMs > 0L -> durationMs
+        activeCatchUp != null && !activeCatchUp.isLiveTimeshift -> {
+            (activeCatchUp.program.stopTimestampMs - activeCatchUp.program.startTimestampMs)
+                .coerceAtLeast(60_000L)
+        }
+        else -> 0L
+    }
     val canSeekTransport = isSeekableVod || canTimeshiftLive
+    val hasFocusableSeekBar = (isLiveTimelineMode && canTimeshiftLive) ||
+        (!isLiveTimelineMode && isSeekableVod && effectiveVodDurationMs > 0L)
 
     val currentLiveWallMs = remember(
         activeCatchUp,
         positionMs,
         liveWindowNowMs,
+        effectiveLiveWindowMs,
         hasNativeLiveDvr,
         nativeLiveDvrDurationMs,
         nativeLiveDvrPositionMs,
     ) {
-        val windowStart = liveWindowNowMs - LIVE_TIMESHIFT_WINDOW_MS
+        val windowStart = liveWindowNowMs - effectiveLiveWindowMs
         when {
             activeCatchUp?.isLiveTimeshift == true && activeCatchUp.timeshiftStartEpochMs > 0L -> {
                 (activeCatchUp.timeshiftStartEpochMs + positionMs).coerceIn(windowStart, liveWindowNowMs)
+            }
+            activeCatchUp != null && activeCatchUp.program.startTimestampMs > 0L -> {
+                (activeCatchUp.program.startTimestampMs + positionMs).coerceIn(windowStart, liveWindowNowMs)
             }
             activeCatchUp == null && hasNativeLiveDvr && nativeLiveDvrDurationMs > 0L -> {
                 val behind = (nativeLiveDvrDurationMs - nativeLiveDvrPositionMs).coerceAtLeast(0L)
@@ -291,6 +316,7 @@ fun PlayerScreen(
             showEpgDrawer = false
             showChannelDrawer = false
             showTrackDialog = false
+            showTimeJumpDialog = false
             controlsLocked = false
             showLockedPill = false
             adjustHudVisible = false
@@ -681,6 +707,7 @@ fun PlayerScreen(
         isPlaying,
         errorText,
         showTrackDialog,
+        showTimeJumpDialog,
         showEpgDrawer,
         showChannelDrawer,
         controlsLocked,
@@ -693,6 +720,7 @@ fun PlayerScreen(
             !isDraggingSlider &&
             !isDraggingLiveTimeline &&
             !showTrackDialog &&
+            !showTimeJumpDialog &&
             !showEpgDrawer &&
             !showChannelDrawer &&
             !controlsLocked
@@ -743,7 +771,9 @@ fun PlayerScreen(
             val cu = currentActiveCatchUp
             val isSeekable = currentChannel.parsedType == StreamContentType.VOD || cu != null
             if (controlsActive) {
-                liveWindowNowMs = System.currentTimeMillis()
+                if (!latestIsDraggingLiveTimeline) {
+                    liveWindowNowMs = System.currentTimeMillis()
+                }
                 refreshVideoQuality()
                 if (!isDraggingSlider && isSeekable) {
                     positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -805,7 +835,12 @@ fun PlayerScreen(
                                 exoPlayer.seekTo(currentChannel.positionMs.coerceAtMost((dur - 2_000L).coerceAtLeast(0L)))
                             }
                         }
-                        if (cu != null && cu.isLiveTimeshift && cu.initialSeekOffsetMs > 0L && appliedTimeshiftOffsetForUrl != currentActivePlaybackUrl) {
+                        if (cu != null &&
+                            cu.isLiveTimeshift &&
+                            cu.initialSeekOffsetMs > 0L &&
+                            exoPlayer.isCurrentMediaItemSeekable &&
+                            appliedTimeshiftOffsetForUrl != currentActivePlaybackUrl
+                        ) {
                             appliedTimeshiftOffsetForUrl = currentActivePlaybackUrl
                             val safeSeek = if (dur != C.TIME_UNSET && dur > 0L) {
                                 cu.initialSeekOffsetMs.coerceAtMost((dur - 1_000L).coerceAtLeast(0L))
@@ -931,6 +966,7 @@ fun PlayerScreen(
 
     BackHandler(enabled = !isMinimized, onBack = {
         when {
+            showTimeJumpDialog -> showTimeJumpDialog = false
             showTrackDialog -> showTrackDialog = false
             showChannelDrawer -> showChannelDrawer = false
             showEpgDrawer -> showEpgDrawer = false
@@ -945,9 +981,10 @@ fun PlayerScreen(
 
     fun seekLiveToWallTime(targetEpochMs: Long, feedbackBanner: String? = null) {
         val nowMs = System.currentTimeMillis()
-        val windowStart = nowMs - LIVE_TIMESHIFT_WINDOW_MS
+        liveWindowNowMs = nowMs
+        val windowStart = nowMs - effectiveLiveWindowMs
         val clamped = targetEpochMs.coerceIn(windowStart, nowMs)
-        if (clamped >= nowMs - 45_000L) {
+        if (clamped >= nowMs - 30_000L) {
             if (activeCatchUp != null) {
                 onReturnToLive()
                 statusBannerText = "Canlı yayına dönüldü"
@@ -959,7 +996,12 @@ fun PlayerScreen(
             return
         }
         val cu = activeCatchUp
-        if (cu != null && cu.isLiveTimeshift && cu.timeshiftStartEpochMs > 0L && durationMs > 0L) {
+        if (cu != null &&
+            cu.isLiveTimeshift &&
+            cu.timeshiftStartEpochMs > 0L &&
+            durationMs > 0L &&
+            exoPlayer.isCurrentMediaItemSeekable
+        ) {
             val streamEndWall = cu.timeshiftStartEpochMs + durationMs
             if (clamped in cu.timeshiftStartEpochMs..(streamEndWall - 5_000L)) {
                 val localPos = (clamped - cu.timeshiftStartEpochMs).coerceIn(0L, durationMs)
@@ -979,7 +1021,7 @@ fun PlayerScreen(
         }
         if (supportsLiveTimeshift) {
             onSeekLiveTimeshift(clamped)
-            statusBannerText = feedbackBanner ?: "Zaman kaydırma: ${FormatUtils.formatEpgTime(clamped)}"
+            statusBannerText = feedbackBanner ?: "Zaman kaydırma: ${formatLiveWallClock(clamped, nowMs)}"
         }
     }
 
@@ -991,35 +1033,46 @@ fun PlayerScreen(
                 return
             }
             val nowMs = System.currentTimeMillis()
-            val delta = if (!forward && activeCatchUp == null && supportsLiveTimeshift && !hasNativeLiveDvr) {
-                -maxOf(stepMs, 60_000L)
-            } else if (forward) {
-                stepMs
-            } else {
-                -stepMs
-            }
-            val targetWall = (currentLiveWallMs + delta).coerceIn(nowMs - LIVE_TIMESHIFT_WINDOW_MS, nowMs)
-            val toastText = if (!forward && activeCatchUp == null && supportsLiveTimeshift && !hasNativeLiveDvr) {
-                "1 dk geri alındı"
+            liveWindowNowMs = nowMs
+            val needsMinuteJump = supportsLiveTimeshift &&
+                !hasNativeLiveDvr &&
+                (activeCatchUp == null || !exoPlayer.isCurrentMediaItemSeekable)
+            val stepAmount = if (needsMinuteJump) maxOf(stepMs, 60_000L) else stepMs
+            val delta = if (forward) stepAmount else -stepAmount
+            val targetWall = (currentLiveWallMs + delta).coerceIn(nowMs - effectiveLiveWindowMs, nowMs)
+            val toastText = if (needsMinuteJump) {
+                if (forward) "1 dk ileri alındı" else "1 dk geri alındı"
             } else null
             seekLiveToWallTime(targetWall, feedbackBanner = toastText)
             if (showFlash) seekFlashForward = forward
         } else if (isSeekableVod) {
-            val maxDur = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+            val maxDur = effectiveVodDurationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+            val cu = activeCatchUp
+            val isNonSeekableCatchUp = cu != null &&
+                !cu.isLiveTimeshift &&
+                supportsLiveTimeshift &&
+                (!exoPlayer.isCurrentMediaItemSeekable || durationMs <= 0L)
+            val effectiveStep = if (isNonSeekableCatchUp) maxOf(stepMs, 60_000L) else stepMs
+            val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
             val target = if (forward) {
-                (exoPlayer.currentPosition + stepMs).coerceAtMost(maxDur)
+                (currentPos + effectiveStep).coerceAtMost(maxDur)
             } else {
-                (exoPlayer.currentPosition - stepMs).coerceAtLeast(0L)
+                (currentPos - effectiveStep).coerceAtLeast(0L)
             }
-            exoPlayer.seekTo(target)
-            positionMs = target
+            if (isNonSeekableCatchUp && cu != null && cu.program.startTimestampMs > 0L) {
+                seekLiveToWallTime(cu.program.startTimestampMs + target)
+            } else {
+                exoPlayer.seekTo(target)
+                positionMs = target
+            }
             if (showFlash) seekFlashForward = forward
         }
     }
 
-    LaunchedEffect(isMinimized, showControls, showEpgDrawer, showChannelDrawer, showTrackDialog) {
-        if (isMinimized || showEpgDrawer || showChannelDrawer || showTrackDialog) return@LaunchedEffect
+    LaunchedEffect(isMinimized, showControls, showEpgDrawer, showChannelDrawer, showTrackDialog, showTimeJumpDialog) {
+        if (isMinimized || showEpgDrawer || showChannelDrawer || showTrackDialog || showTimeJumpDialog) return@LaunchedEffect
         if (showControls) {
+            liveWindowNowMs = System.currentTimeMillis()
             delay(60L)
             try {
                 playPauseFocusRequester.requestFocus()
@@ -1104,10 +1157,10 @@ fun PlayerScreen(
                 })
                     .background(Color.Black)
                     .focusRequester(playerFocusRequester)
-                    .focusable(enabled = !showControls && !showEpgDrawer && !showChannelDrawer && !showTrackDialog)
+                    .focusable(enabled = !showControls && !showEpgDrawer && !showChannelDrawer && !showTrackDialog && !showTimeJumpDialog)
                     .onPreviewKeyEvent { composeKeyEvent ->
                         // Never steal D-pad/key events when drawers or dialogs are open
-                        if (showTrackDialog || showEpgDrawer || showChannelDrawer) {
+                        if (showTrackDialog || showTimeJumpDialog || showEpgDrawer || showChannelDrawer) {
                             return@onPreviewKeyEvent false
                         }
                         if (composeKeyEvent.type != KeyEventType.KeyDown) {
@@ -1558,8 +1611,8 @@ fun PlayerScreen(
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
 
-                        // Left-Middle Edge Button to open Category Channels Drawer
-                        if (categoryChannels.isNotEmpty()) {
+                        // Left-Middle Edge Button to open Category Channels Drawer (Live TV only)
+                        if (showLiveChannelDrawer) {
                             PlayerLeftChannelEdgeButton(
                                 compact = showDockedEpgLayout,
                                 onClick = {
@@ -1568,17 +1621,33 @@ fun PlayerScreen(
                                     showControls = false
                                     showChannelDrawer = true
                                 },
+                                buttonFocusRequester = channelEdgeFocusRequester,
+                                focusModifier = Modifier
+                                    .focusProperties {
+                                        left = FocusRequester.Cancel
+                                        right = prevButtonFocusRequester
+                                        if (hasFocusableSeekBar) {
+                                            down = seekBarFocusRequester
+                                        }
+                                    }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (event.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                interactionTick++
+                                                runCatching { prevButtonFocusRequester.requestFocus() }
+                                                true
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_LEFT -> true
+                                            else -> false
+                                        }
+                                    },
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
                                     .padding(
                                         start = if (showDockedEpgLayout) 2.dp else 8.dp,
                                         bottom = if (showDockedEpgLayout) 22.dp else 0.dp,
-                                    )
-                                    .focusRequester(channelEdgeFocusRequester)
-                                    .focusProperties {
-                                        left = FocusRequester.Cancel
-                                        right = prevButtonFocusRequester
-                                    },
+                                    ),
                             )
                         }
 
@@ -1601,16 +1670,43 @@ fun PlayerScreen(
                                     triggerSave()
                                     onPreviousChannel()
                                 },
-                                modifier = Modifier
-                                    .focusRequester(prevButtonFocusRequester)
+                                buttonFocusRequester = prevButtonFocusRequester,
+                                focusModifier = Modifier
                                     .focusProperties {
-                                        left = if (categoryChannels.isNotEmpty()) {
+                                        left = if (showLiveChannelDrawer) {
                                             channelEdgeFocusRequester
                                         } else {
                                             FocusRequester.Cancel
                                         }
+                                        right = if (canSeekTransport) {
+                                            rewindButtonFocusRequester
+                                        } else {
+                                            playPauseFocusRequester
+                                        }
+                                        if (hasFocusableSeekBar) {
+                                            down = seekBarFocusRequester
+                                        }
                                     }
-                                    .testTag("player_prev_button"),
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (event.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                interactionTick++
+                                                if (showLiveChannelDrawer) {
+                                                    runCatching { channelEdgeFocusRequester.requestFocus() }
+                                                }
+                                                true
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                interactionTick++
+                                                val target = if (canSeekTransport) rewindButtonFocusRequester else playPauseFocusRequester
+                                                runCatching { target.requestFocus() }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    },
+                                modifier = Modifier.testTag("player_prev_button"),
                             )
 
                             if (canSeekTransport) {
@@ -1622,6 +1718,31 @@ fun PlayerScreen(
                                         interactionTick++
                                         performStepSeek(forward = false)
                                     },
+                                    buttonFocusRequester = rewindButtonFocusRequester,
+                                    focusModifier = Modifier
+                                        .focusProperties {
+                                            left = prevButtonFocusRequester
+                                            right = playPauseFocusRequester
+                                            if (hasFocusableSeekBar) {
+                                                down = seekBarFocusRequester
+                                            }
+                                        }
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (event.nativeKeyEvent.keyCode) {
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                    interactionTick++
+                                                    runCatching { prevButtonFocusRequester.requestFocus() }
+                                                    true
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                    interactionTick++
+                                                    runCatching { playPauseFocusRequester.requestFocus() }
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        },
                                 )
                             }
 
@@ -1630,6 +1751,40 @@ fun PlayerScreen(
                                 isBuffering = isBuffering && errorText == null,
                                 compact = showDockedEpgLayout,
                                 buttonFocusRequester = playPauseFocusRequester,
+                                focusModifier = Modifier
+                                    .focusProperties {
+                                        left = if (canSeekTransport) {
+                                            rewindButtonFocusRequester
+                                        } else {
+                                            prevButtonFocusRequester
+                                        }
+                                        right = if (canSeekTransport) {
+                                            forwardButtonFocusRequester
+                                        } else {
+                                            nextButtonFocusRequester
+                                        }
+                                        if (hasFocusableSeekBar) {
+                                            down = seekBarFocusRequester
+                                        }
+                                    }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (event.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                interactionTick++
+                                                val target = if (canSeekTransport) rewindButtonFocusRequester else prevButtonFocusRequester
+                                                runCatching { target.requestFocus() }
+                                                true
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                interactionTick++
+                                                val target = if (canSeekTransport) forwardButtonFocusRequester else nextButtonFocusRequester
+                                                runCatching { target.requestFocus() }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    },
                                 onClick = {
                                     interactionTick++
                                     if (exoPlayer.isPlaying) {
@@ -1650,6 +1805,31 @@ fun PlayerScreen(
                                         interactionTick++
                                         performStepSeek(forward = true)
                                     },
+                                    buttonFocusRequester = forwardButtonFocusRequester,
+                                    focusModifier = Modifier
+                                        .focusProperties {
+                                            left = playPauseFocusRequester
+                                            right = nextButtonFocusRequester
+                                            if (hasFocusableSeekBar) {
+                                                down = seekBarFocusRequester
+                                            }
+                                        }
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (event.nativeKeyEvent.keyCode) {
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                    interactionTick++
+                                                    runCatching { playPauseFocusRequester.requestFocus() }
+                                                    true
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                    interactionTick++
+                                                    runCatching { nextButtonFocusRequester.requestFocus() }
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        },
                                 )
                             }
 
@@ -1662,12 +1842,33 @@ fun PlayerScreen(
                                     triggerSave()
                                     onNextChannel()
                                 },
-                                modifier = Modifier
-                                    .focusRequester(nextButtonFocusRequester)
+                                buttonFocusRequester = nextButtonFocusRequester,
+                                focusModifier = Modifier
                                     .focusProperties {
+                                        left = if (canSeekTransport) {
+                                            forwardButtonFocusRequester
+                                        } else {
+                                            playPauseFocusRequester
+                                        }
                                         right = FocusRequester.Cancel
+                                        if (hasFocusableSeekBar) {
+                                            down = seekBarFocusRequester
+                                        }
                                     }
-                                    .testTag("player_next_button"),
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (event.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                interactionTick++
+                                                val target = if (canSeekTransport) forwardButtonFocusRequester else playPauseFocusRequester
+                                                runCatching { target.requestFocus() }
+                                                true
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                                            else -> false
+                                        }
+                                    },
+                                modifier = Modifier.testTag("player_next_button"),
                             )
                         }
 
@@ -1682,7 +1883,7 @@ fun PlayerScreen(
                             isTv = isTv,
                             seekStepSeconds = seekStepSeconds,
                             positionMs = positionMs,
-                            durationMs = durationMs,
+                            durationMs = effectiveVodDurationMs,
                             isDraggingSlider = isDraggingSlider,
                             sliderPreviewMs = sliderPreviewMs,
                             onSliderChange = { value ->
@@ -1692,9 +1893,18 @@ fun PlayerScreen(
                             onSliderFinish = {
                                 isDraggingSlider = false
                                 interactionTick++
-                                exoPlayer.seekTo(sliderPreviewMs)
-                                positionMs = sliderPreviewMs
-                                triggerSave()
+                                val cu = activeCatchUp
+                                val isNonSeekableCatchUp = cu != null &&
+                                    !cu.isLiveTimeshift &&
+                                    supportsLiveTimeshift &&
+                                    (!exoPlayer.isCurrentMediaItemSeekable || durationMs <= 0L)
+                                if (isNonSeekableCatchUp && cu != null && cu.program.startTimestampMs > 0L) {
+                                    seekLiveToWallTime(cu.program.startTimestampMs + sliderPreviewMs)
+                                } else {
+                                    exoPlayer.seekTo(sliderPreviewMs)
+                                    positionMs = sliderPreviewMs
+                                    triggerSave()
+                                }
                             },
                             aspectLabel = currentAspect.label,
                             aspectHighlighted = resizeModeIndex != 0,
@@ -1735,6 +1945,7 @@ fun PlayerScreen(
                             } else null,
                             isLiveTimelineMode = isLiveTimelineMode,
                             canTimeshiftLive = canTimeshiftLive,
+                            liveWindowDurationMs = effectiveLiveWindowMs,
                             liveWindowNowMs = liveWindowNowMs,
                             liveTimelinePositionMs = currentLiveWallMs,
                             isDraggingLiveTimeline = isDraggingLiveTimeline,
@@ -1748,10 +1959,18 @@ fun PlayerScreen(
                                 interactionTick++
                                 seekLiveToWallTime(liveTimelinePreviewMs)
                             },
+                            onOpenTimeJump = if (canTimeshiftLive) {
+                                {
+                                    interactionTick++
+                                    liveWindowNowMs = System.currentTimeMillis()
+                                    showTimeJumpDialog = true
+                                }
+                            } else null,
                             onSeekBarInteraction = {
                                 interactionTick++
                             },
                             playPauseFocusRequester = playPauseFocusRequester,
+                            seekBarFocusRequester = if (hasFocusableSeekBar) seekBarFocusRequester else null,
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }
@@ -1839,8 +2058,8 @@ fun PlayerScreen(
         }
     }
 
-        // Full-height Left Category Channel Switcher Drawer (works in both portrait and landscape)
-        if (categoryChannels.isNotEmpty()) {
+        // Full-height Left Category Channel Switcher Drawer (Live TV only)
+        if (showLiveChannelDrawer) {
             PlayerCategoryChannelDrawerOverlay(
                 visible = showChannelDrawer,
                 currentChannel = channel,
@@ -1869,6 +2088,26 @@ fun PlayerScreen(
             onDisableSubtitles = ::disableSubtitles,
             onSelectSubtitle = ::selectSubtitleTrack,
             onDismiss = { showTrackDialog = false },
+        )
+    }
+
+    if (showTimeJumpDialog && canTimeshiftLive) {
+        PlayerTimeJumpDialog(
+            currentWallMs = currentLiveWallMs,
+            nowMs = System.currentTimeMillis(),
+            maxWindowMs = effectiveLiveWindowMs,
+            onJumpToEpoch = { epochMs ->
+                showTimeJumpDialog = false
+                interactionTick++
+                seekLiveToWallTime(epochMs)
+            },
+            onReturnToLive = {
+                showTimeJumpDialog = false
+                interactionTick++
+                onReturnToLive()
+                statusBannerText = "Canlı yayına dönüldü"
+            },
+            onDismiss = { showTimeJumpDialog = false },
         )
     }
 }

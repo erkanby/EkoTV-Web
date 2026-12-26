@@ -47,6 +47,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BrightnessHigh
@@ -67,6 +68,8 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
@@ -388,12 +391,16 @@ internal fun PlayerGlassIconButton(
     iconSize: Int = 22,
     tint: Color = Color.White,
     containerColor: Color = GlassSurfaceDark,
+    buttonFocusRequester: FocusRequester? = null,
+    focusModifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier
             .size(48.dp)
-            .tvFocusHighlight(shape = CircleShape)
             .clip(CircleShape)
+            .tvFocusHighlight(shape = CircleShape)
+            .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
+            .then(focusModifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = true, color = Color.White),
@@ -422,6 +429,7 @@ internal fun HeroPlayPauseButton(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     buttonFocusRequester: FocusRequester? = null,
+    focusModifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -452,7 +460,6 @@ internal fun HeroPlayPauseButton(
         Box(
             modifier = Modifier
                 .size(innerSize)
-                .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(
@@ -464,6 +471,8 @@ internal fun HeroPlayPauseButton(
                     )
                 )
                 .tvFocusHighlight(shape = CircleShape)
+                .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
+                .then(focusModifier)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = ripple(bounded = true, color = Color.White),
@@ -523,23 +532,34 @@ internal fun PlayerBottomDock(
     onToggleEpgDrawer: (() -> Unit)? = null,
     isLiveTimelineMode: Boolean = false,
     canTimeshiftLive: Boolean = false,
+    liveWindowDurationMs: Long = 2L * 60L * 60L * 1000L,
     liveWindowNowMs: Long = 0L,
     liveTimelinePositionMs: Long = 0L,
     isDraggingLiveTimeline: Boolean = false,
     liveTimelinePreviewMs: Long = 0L,
     onLiveTimelineChange: (Long) -> Unit = {},
     onLiveTimelineFinish: () -> Unit = {},
+    onOpenTimeJump: (() -> Unit)? = null,
     onSeekBarInteraction: () -> Unit = {},
     playPauseFocusRequester: FocusRequester? = null,
+    seekBarFocusRequester: FocusRequester? = null,
 ) {
-    val liveWindowDurationMs = 2L * 60L * 60L * 1000L
+    val safeLiveWindowDurationMs = liveWindowDurationMs.coerceAtLeast(60_000L)
     val safeLiveNowMs = if (liveWindowNowMs > 0L) liveWindowNowMs else System.currentTimeMillis()
-    val liveWindowStartMs = safeLiveNowMs - liveWindowDurationMs
+    val liveWindowStartMs = safeLiveNowMs - safeLiveWindowDurationMs
     val shownLiveWallMs = (if (isDraggingLiveTimeline) liveTimelinePreviewMs else liveTimelinePositionMs)
         .coerceIn(liveWindowStartMs, safeLiveNowMs)
     val liveBehindMs = (safeLiveNowMs - shownLiveWallMs).coerceAtLeast(0L)
-    val liveOffsetFromStartMs = (shownLiveWallMs - liveWindowStartMs).coerceIn(0L, liveWindowDurationMs)
-    val isLiveAtEdge = liveBehindMs < 45_000L && !isCatchUpActive
+    val liveOffsetFromStartMs = (shownLiveWallMs - liveWindowStartMs).coerceIn(0L, safeLiveWindowDurationMs)
+    val isLiveAtEdge = liveBehindMs < 30_000L && !isCatchUpActive
+    val windowStartShortLabel = remember(safeLiveWindowDurationMs) {
+        val totalHours = (safeLiveWindowDurationMs / 3_600_000L).coerceAtLeast(1L)
+        if (totalHours >= 24L && totalHours % 24L == 0L) {
+            "-${totalHours / 24L}g"
+        } else {
+            "-${totalHours} sa"
+        }
+    }
 
     Column(
         modifier = modifier
@@ -573,21 +593,21 @@ internal fun PlayerBottomDock(
             }
         }
 
-        // Floating preview timestamp tooltip when scrubbing the 2-hour Live TV timeline
+        // Floating preview timestamp tooltip when scrubbing the Live TV archive timeline
         AnimatedVisibility(
             visible = isLiveTimelineMode && canTimeshiftLive && isDraggingLiveTimeline,
             enter = fadeIn() + scaleIn(initialScale = 0.9f),
             exit = fadeOut() + scaleOut(targetScale = 0.9f),
         ) {
-            val previewClock = FormatUtils.formatEpgTime(shownLiveWallMs)
-            val previewLabel = if (liveBehindMs < 45_000L) {
+            val previewClock = formatLiveWallClock(shownLiveWallMs, safeLiveNowMs)
+            val previewLabel = if (liveBehindMs < 30_000L) {
                 "$previewClock  •  ${stringResource(R.string.live_badge)}"
             } else {
                 "$previewClock  •  -${formatBehindLiveLabel(liveBehindMs)}"
             }
             Surface(
                 shape = RoundedCornerShape(50),
-                color = if (liveBehindMs < 45_000L) LivePulseRed else MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
+                color = if (liveBehindMs < 30_000L) LivePulseRed else MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
                 modifier = Modifier.padding(bottom = 6.dp),
             ) {
                 Text(
@@ -596,7 +616,7 @@ internal fun PlayerBottomDock(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = if (liveBehindMs < 45_000L) Color.White else MaterialTheme.colorScheme.onSecondary,
+                    color = if (liveBehindMs < 30_000L) Color.White else MaterialTheme.colorScheme.onSecondary,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                 )
             }
@@ -618,10 +638,10 @@ internal fun PlayerBottomDock(
                     ),
             ) {
                 if (isLiveTimelineMode) {
-                    // 2-Hour Live TV Timeshift Timeline (slim rounded bar with circular thumb)
+                    // Live TV Archive Timeshift Timeline (slim rounded bar with circular thumb)
                     val startClock = FormatUtils.formatEpgTime(liveWindowStartMs)
-                    val currentClock = FormatUtils.formatEpgTime(shownLiveWallMs)
-                    val liveFraction = (liveOffsetFromStartMs.toFloat() / liveWindowDurationMs.toFloat()).coerceIn(0f, 1f)
+                    val currentClock = formatLiveWallClock(shownLiveWallMs, safeLiveNowMs)
+                    val liveFraction = (liveOffsetFromStartMs.toFloat() / safeLiveWindowDurationMs.toFloat()).coerceIn(0f, 1f)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -629,9 +649,9 @@ internal fun PlayerBottomDock(
                     ) {
                         Text(
                             text = if (isDockedSplitMode) {
-                                stringResource(R.string.live_timeshift_window_start)
+                                windowStartShortLabel
                             } else {
-                                "$startClock (${stringResource(R.string.live_timeshift_window_start)})"
+                                "$startClock ($windowStartShortLabel)"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.5.sp,
@@ -642,7 +662,7 @@ internal fun PlayerBottomDock(
                             maxLines = 1,
                         )
 
-                        if (liveBehindMs >= 45_000L) {
+                        if (liveBehindMs >= 30_000L) {
                             Text(
                                 text = "$currentClock  •  -${formatBehindLiveLabel(liveBehindMs)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -686,8 +706,9 @@ internal fun PlayerBottomDock(
                         )
                     }
 
-                    val liveStepFraction = ((maxOf(seekStepSeconds, 60L) * 1000f) / liveWindowDurationMs.toFloat())
-                        .coerceIn(0.008f, 0.05f)
+                    // Exact 1-minute base step so D-pad Left/Right can dial any minute (accelerating on hold)
+                    val liveStepFraction = (60_000f / safeLiveWindowDurationMs.toFloat())
+                        .coerceIn(0.00015f, 0.05f)
                     SlimPlayerSeekBar(
                         fraction = liveFraction,
                         enabled = canTimeshiftLive,
@@ -697,10 +718,12 @@ internal fun PlayerBottomDock(
                         isDragging = isDraggingLiveTimeline,
                         compact = isDockedSplitMode,
                         dpadStepFraction = liveStepFraction,
+                        dpadCommitDelayMs = 900L,
                         onDpadInteraction = onSeekBarInteraction,
                         upFocusRequester = playPauseFocusRequester,
+                        seekBarFocusRequester = seekBarFocusRequester,
                         onValueChange = { f ->
-                            onLiveTimelineChange(liveWindowStartMs + (f * liveWindowDurationMs).toLong())
+                            onLiveTimelineChange(liveWindowStartMs + (f * safeLiveWindowDurationMs).toLong())
                         },
                         onValueChangeFinished = onLiveTimelineFinish,
                         modifier = Modifier
@@ -749,7 +772,7 @@ internal fun PlayerBottomDock(
                         }
                     }
                     val vodStepFraction = if (durationMs > 0L) {
-                        ((seekStepSeconds.coerceIn(5L, 30L) * 1000f) / durationMs.toFloat()).coerceIn(0.005f, 0.05f)
+                        ((seekStepSeconds.coerceIn(5L, 30L) * 1000f) / durationMs.toFloat()).coerceIn(0.001f, 0.05f)
                     } else 0.02f
                     SlimPlayerSeekBar(
                         fraction = vodFraction,
@@ -760,8 +783,10 @@ internal fun PlayerBottomDock(
                         isDragging = isDraggingSlider,
                         compact = isDockedSplitMode,
                         dpadStepFraction = vodStepFraction,
+                        dpadCommitDelayMs = 550L,
                         onDpadInteraction = onSeekBarInteraction,
                         upFocusRequester = playPauseFocusRequester,
+                        seekBarFocusRequester = seekBarFocusRequester,
                         onValueChange = { f -> onSliderChange((f * durationMs).toLong()) },
                         onValueChangeFinished = onSliderFinish,
                         modifier = Modifier
@@ -841,6 +866,17 @@ internal fun PlayerBottomDock(
                                 highlighted = epgDrawerOpen,
                                 onClick = onToggleEpgDrawer,
                                 modifier = Modifier.testTag("player_epg_button"),
+                            )
+                        }
+
+                        if (canTimeshiftLive && onOpenTimeJump != null) {
+                            DockActionChip(
+                                icon = Icons.Rounded.Schedule,
+                                label = stringResource(R.string.live_time_jump_button),
+                                contentDescription = stringResource(R.string.cd_live_time_jump),
+                                highlighted = isCatchUpActive,
+                                onClick = onOpenTimeJump,
+                                modifier = Modifier.testTag("player_time_jump_button"),
                             )
                         }
 
@@ -978,8 +1014,10 @@ internal fun SlimPlayerSeekBar(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     dpadStepFraction: Float = 0.02f,
+    dpadCommitDelayMs: Long = 550L,
     onDpadInteraction: () -> Unit = {},
     upFocusRequester: FocusRequester? = null,
+    seekBarFocusRequester: FocusRequester? = null,
 ) {
     val clamped = fraction.coerceIn(0f, 1f)
     val latestClamped by rememberUpdatedState(clamped)
@@ -997,7 +1035,7 @@ internal fun SlimPlayerSeekBar(
     // Commit pending D-pad seek automatically after short pause or if focus leaves the bar
     LaunchedEffect(dpadScrubActive, dpadScrubTick) {
         if (dpadScrubActive) {
-            delay(450L)
+            delay(dpadCommitDelayMs)
             dpadScrubActive = false
             latestOnFinish()
         }
@@ -1047,6 +1085,7 @@ internal fun SlimPlayerSeekBar(
                     Modifier
                 }
             )
+            .then(if (seekBarFocusRequester != null) Modifier.focusRequester(seekBarFocusRequester) else Modifier)
             .focusProperties {
                 if (upFocusRequester != null) {
                     up = upFocusRequester
@@ -1064,12 +1103,13 @@ internal fun SlimPlayerSeekBar(
                                 val base = if (dpadScrubActive) dpadScrubFraction else latestClamped
                                 val repeat = event.nativeKeyEvent.repeatCount
                                 val boost = when {
-                                    repeat >= 10 -> 3.5f
-                                    repeat >= 4 -> 2.0f
-                                    repeat >= 1 -> 1.35f
+                                    repeat >= 18 -> 30f
+                                    repeat >= 10 -> 15f
+                                    repeat >= 4 -> 5f
+                                    repeat >= 1 -> 2f
                                     else -> 1f
                                 }
-                                val step = (latestStepFraction * boost).coerceIn(0.004f, 0.08f)
+                                val step = (latestStepFraction * boost).coerceIn(0.0001f, 0.08f)
                                 val next = (base - step).coerceIn(0f, 1f)
                                 dpadScrubActive = true
                                 dpadScrubFraction = next
@@ -1083,12 +1123,13 @@ internal fun SlimPlayerSeekBar(
                                 val base = if (dpadScrubActive) dpadScrubFraction else latestClamped
                                 val repeat = event.nativeKeyEvent.repeatCount
                                 val boost = when {
-                                    repeat >= 10 -> 3.5f
-                                    repeat >= 4 -> 2.0f
-                                    repeat >= 1 -> 1.35f
+                                    repeat >= 18 -> 30f
+                                    repeat >= 10 -> 15f
+                                    repeat >= 4 -> 5f
+                                    repeat >= 1 -> 2f
                                     else -> 1f
                                 }
-                                val step = (latestStepFraction * boost).coerceIn(0.004f, 0.08f)
+                                val step = (latestStepFraction * boost).coerceIn(0.0001f, 0.08f)
                                 val next = (base + step).coerceIn(0f, 1f)
                                 dpadScrubActive = true
                                 dpadScrubFraction = next
@@ -1905,12 +1946,361 @@ internal fun formatPlaybackSpeed(speed: Float): String {
 
 internal fun formatBehindLiveLabel(behindMs: Long): String {
     val totalMin = (behindMs / 60_000L).coerceAtLeast(0L)
-    val hours = totalMin / 60L
+    val days = totalMin / (24L * 60L)
+    val hours = (totalMin % (24L * 60L)) / 60L
     val mins = totalMin % 60L
     return when {
+        days > 0L && hours > 0L -> "${days}g ${hours} sa"
+        days > 0L -> "${days}g"
         hours > 0L && mins > 0L -> "${hours} sa ${mins} dk"
         hours > 0L -> "${hours} sa"
         totalMin > 0L -> "${totalMin} dk"
         else -> "${(behindMs / 1000L).coerceAtLeast(1L)} sn"
+    }
+}
+
+internal fun formatLiveWallClock(targetEpochMs: Long, nowEpochMs: Long): String {
+    val calNow = java.util.Calendar.getInstance().apply { timeInMillis = nowEpochMs }
+    val calTarget = java.util.Calendar.getInstance().apply { timeInMillis = targetEpochMs }
+    val dayDiff = ((calNow.apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis - java.util.Calendar.getInstance().apply {
+        timeInMillis = targetEpochMs
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis) / (24L * 60L * 60L * 1000L)).toInt()
+    val hhmm = FormatUtils.formatEpgTime(calTarget.timeInMillis)
+    return when {
+        dayDiff <= 0 -> hhmm
+        dayDiff == 1 -> "Dün $hhmm"
+        else -> "${dayDiff}g önce $hhmm"
+    }
+}
+
+@Composable
+internal fun PlayerTimeJumpDialog(
+    currentWallMs: Long,
+    nowMs: Long,
+    maxWindowMs: Long,
+    onJumpToEpoch: (Long) -> Unit,
+    onReturnToLive: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val safeNowMs = remember(nowMs) { nowMs.coerceAtLeast(System.currentTimeMillis()) }
+    val minEpochMs = remember(safeNowMs, maxWindowMs) {
+        safeNowMs - maxWindowMs.coerceAtLeast(60_000L)
+    }
+    val initialCal = remember(currentWallMs, safeNowMs, minEpochMs) {
+        val start = currentWallMs.coerceIn(minEpochMs, safeNowMs - 60_000L)
+        java.util.Calendar.getInstance().apply { timeInMillis = start }
+    }
+    val nowStartOfDayMs = remember(safeNowMs) {
+        java.util.Calendar.getInstance().apply {
+            timeInMillis = safeNowMs
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val maxDayBack = remember(safeNowMs, minEpochMs) {
+        val minStartOfDay = java.util.Calendar.getInstance().apply {
+            timeInMillis = minEpochMs
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        ((nowStartOfDayMs - minStartOfDay) / (24L * 60L * 60L * 1000L)).toInt().coerceIn(0, 7)
+    }
+    val initialDayBack = remember(initialCal, nowStartOfDayMs, maxDayBack) {
+        val selStartOfDay = java.util.Calendar.getInstance().apply {
+            timeInMillis = initialCal.timeInMillis
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        ((nowStartOfDayMs - selStartOfDay) / (24L * 60L * 60L * 1000L)).toInt().coerceIn(0, maxDayBack)
+    }
+
+    var dayBack by remember { mutableIntStateOf(initialDayBack) }
+    var hour by remember { mutableIntStateOf(initialCal.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var minute by remember { mutableIntStateOf(initialCal.get(java.util.Calendar.MINUTE)) }
+
+    val selectedEpochMs = remember(dayBack, hour, minute, nowStartOfDayMs) {
+        java.util.Calendar.getInstance().apply {
+            timeInMillis = nowStartOfDayMs - dayBack * 24L * 60L * 60L * 1000L
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val clampedEpochMs = selectedEpochMs.coerceIn(minEpochMs, safeNowMs - 60_000L)
+    val isInFuture = selectedEpochMs > safeNowMs - 30_000L
+    val isTooOld = selectedEpochMs < minEpochMs
+
+    val confirmFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { confirmFocusRequester.requestFocus() }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101522),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                )
+                Text(
+                    text = stringResource(R.string.live_time_jump_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Quick jump presets
+                val presets = remember(maxWindowMs) {
+                    buildList {
+                        add("-5 dk" to 5L * 60_000L)
+                        add("-15 dk" to 15L * 60_000L)
+                        add("-30 dk" to 30L * 60_000L)
+                        add("-1 sa" to 60L * 60_000L)
+                        if (maxWindowMs >= 3L * 3_600_000L) add("-3 sa" to 3L * 3_600_000L)
+                        if (maxWindowMs >= 12L * 3_600_000L) add("-12 sa" to 12L * 3_600_000L)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.take(3).forEach { (label, offsetMs) ->
+                        TimeJumpPresetButton(
+                            label = label,
+                            onClick = { onJumpToEpoch((safeNowMs - offsetMs).coerceAtLeast(minEpochMs)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.drop(3).forEach { (label, offsetMs) ->
+                        TimeJumpPresetButton(
+                            label = label,
+                            onClick = { onJumpToEpoch((safeNowMs - offsetMs).coerceAtLeast(minEpochMs)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    TimeJumpPresetButton(
+                        label = stringResource(R.string.live_badge),
+                        highlighted = true,
+                        onClick = onReturnToLive,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                // Day selector row (if archive spans > 1 day)
+                if (maxDayBack > 0) {
+                    val dayLabel = when (dayBack) {
+                        0 -> stringResource(R.string.live_time_jump_day_today)
+                        1 -> stringResource(R.string.live_time_jump_day_yesterday)
+                        2 -> stringResource(R.string.live_time_jump_day_two_ago)
+                        else -> "$dayBack gün önce"
+                    }
+                    TimeStepperRow(
+                        label = "Gün",
+                        valueText = dayLabel,
+                        onDecrement = { dayBack = (dayBack + 1).coerceAtMost(maxDayBack) },
+                        onIncrement = { dayBack = (dayBack - 1).coerceAtLeast(0) },
+                        decrementLabel = "Önceki gün",
+                        incrementLabel = "Sonraki gün",
+                    )
+                }
+
+                // Hour stepper row
+                TimeStepperRow(
+                    label = "Saat",
+                    valueText = String.format(Locale.US, "%02d", hour),
+                    onDecrement = { hour = (hour + 23) % 24 },
+                    onIncrement = { hour = (hour + 1) % 24 },
+                    decrementLabel = "Saati azalt",
+                    incrementLabel = "Saati artır",
+                )
+
+                // Minute stepper row (steps by 5 min for fast selection + 1 min fine precision via timeline)
+                TimeStepperRow(
+                    label = "Dakika",
+                    valueText = String.format(Locale.US, "%02d", minute),
+                    onDecrement = { minute = (minute + 55) % 60 },
+                    onIncrement = { minute = (minute + 5) % 60 },
+                    decrementLabel = "Dakikayı 5 azalt",
+                    incrementLabel = "Dakikayı 5 artır",
+                )
+
+                val summaryText = when {
+                    isInFuture -> "Seçilen saat henüz yayınlanmadı — en yakın zamana gidilecek."
+                    isTooOld -> "Seçilen saat arşiv sınırından eski — en eski kayda gidilecek."
+                    else -> "${formatLiveWallClock(clampedEpochMs, safeNowMs)}  •  -${formatBehindLiveLabel((safeNowMs - clampedEpochMs).coerceAtLeast(0L))}"
+                }
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = if (isInFuture || isTooOld) Color(0xFFFFB74D) else MaterialTheme.colorScheme.secondary,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .tvFocusHighlight(shape = RoundedCornerShape(12.dp)),
+            ) {
+                Text(text = stringResource(R.string.cancel_action), color = Color.White.copy(alpha = 0.8f))
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onJumpToEpoch(clampedEpochMs) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .focusRequester(confirmFocusRequester)
+                    .tvFocusHighlight(shape = RoundedCornerShape(12.dp))
+                    .testTag("player_time_jump_confirm"),
+            ) {
+                Text(text = stringResource(R.string.live_time_jump_confirm))
+            }
+        },
+    )
+}
+
+@Composable
+private fun TimeJumpPresetButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .tvFocusHighlight(shape = RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (highlighted) LivePulseRed.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, if (highlighted) Color.White.copy(alpha = 0.3f) else GlassBorderLight),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeStepperRow(
+    label: String,
+    valueText: String,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    decrementLabel: String,
+    incrementLabel: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White.copy(alpha = 0.85f),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .tvFocusHighlight(shape = CircleShape)
+                    .clickable(onClick = onDecrement),
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, GlassBorderLight),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = decrementLabel,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 68.dp),
+            )
+            Surface(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .tvFocusHighlight(shape = CircleShape)
+                    .clickable(onClick = onIncrement),
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, GlassBorderLight),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = incrementLabel,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
     }
 }

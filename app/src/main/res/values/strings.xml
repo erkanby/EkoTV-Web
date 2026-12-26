@@ -151,8 +151,15 @@
     <string name="cd_exit_fullscreen">Tam ekrandan çık</string>
     <string name="live_timeshift_window_start">-2 sa</string>
     <string name="live_timeshift_badge">ZAMAN KAYDIRMA</string>
-    <string name="live_timeshift_supported_hint">2 saat geri / ileri alınabilir</string>
+    <string name="live_timeshift_supported_hint">Geri / ileri alınabilir</string>
     <string name="live_timeshift_unsupported_hint">Bu kanalda geri alma yok</string>
+    <string name="live_time_jump_button">Saate Git</string>
+    <string name="cd_live_time_jump">İstediğin zamana git</string>
+    <string name="live_time_jump_title">İstediğin Zamana Git</string>
+    <string name="live_time_jump_confirm">Bu Saate Git</string>
+    <string name="live_time_jump_day_today">Bugün</string>
+    <string name="live_time_jump_day_yesterday">Dün</string>
+    <string name="live_time_jump_day_two_ago">2 Gün Önce</string>
     <string name="cd_expand_player">Oynatıcıyı büyüt</string>
     <string name="cd_close_player">Yayını kapat</string>
     <string name="mini_player_playing">Oynatılıyor</string>

@@ -800,7 +800,7 @@ object XtreamClient {
         val base = normalizeServerUrl(creds.serverUrl)
         val u = creds.username.trim()
         val p = creds.password.trim()
-        val safeDuration = durationMinutes.coerceIn(15, 180)
+        val safeDuration = durationMinutes.coerceIn(1, 360)
         val startFormatted = if (serverOffsetMs != null) {
             SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")

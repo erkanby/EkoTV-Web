@@ -59,6 +59,7 @@ data class BrowseScrollState(
     val categoryScrollIndex: Int = 0,
     val categoryScrollOffset: Int = 0,
     val categoryPositions: Map<String, CategoryScrollAnchor> = emptyMap(),
+    val lastSelectedItemId: String = "",
 )
 
 data class PlaylistScrollState(
@@ -289,15 +290,47 @@ class IptvViewModel(
                 ?: playlists.firstOrNull { pl ->
                     pl.isXtream && catalogs[pl.id]?.items?.any { it.streamUrl == active.streamUrl } == true
                 }
+            val catalogItem = owningPlaylist?.let { catalogs[it.id] }
+                ?.items?.firstOrNull { it.streamUrl == active.streamUrl }
+                ?: catalogs.values.asSequence().flatMap { it.items.asSequence() }
+                    .firstOrNull { it.streamUrl == active.streamUrl }
             val streamId = resolveLiveStreamId(active)
             val epgHasArchive = (epgState as? UiState.Success)?.data?.any { it.hasArchive } == true
-            val archiveSupported = active.tvArchive || active.tvArchiveDuration > 0 || epgHasArchive
+            val archiveSupported = active.tvArchive ||
+                active.tvArchiveDuration > 0 ||
+                catalogItem?.tvArchive == true ||
+                (catalogItem?.tvArchiveDuration ?: 0) > 0 ||
+                epgHasArchive
             owningPlaylist?.isXtream == true && streamId.isNotBlank() && archiveSupported
         }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
         initialValue = false,
+    )
+
+    val activeLiveArchiveWindowMs: StateFlow<Long> = combine(
+        _activePlayerChannel,
+        _xtreamCatalogs,
+        activeChannelSupportsTimeshift,
+    ) { active, catalogs, supportsArchive ->
+        if (active == null || active.parsedType != StreamContentType.LIVE) {
+            LIVE_TIMESHIFT_WINDOW_MS
+        } else {
+            val catalogItem = catalogs[active.playlistId]?.items?.firstOrNull { it.streamUrl == active.streamUrl }
+                ?: catalogs.values.asSequence().flatMap { it.items.asSequence() }
+                    .firstOrNull { it.streamUrl == active.streamUrl }
+            val days = maxOf(active.tvArchiveDuration, catalogItem?.tvArchiveDuration ?: 0).coerceIn(0, 7)
+            when {
+                days > 0 -> days.toLong() * 24L * 60L * 60L * 1000L
+                supportsArchive -> 24L * 60L * 60L * 1000L
+                else -> LIVE_TIMESHIFT_WINDOW_MS
+            }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = LIVE_TIMESHIFT_WINDOW_MS,
     )
 
     private val epgCache = mutableMapOf<String, Pair<Long, List<EpgProgram>>>()
@@ -730,11 +763,12 @@ class IptvViewModel(
         val active = _activePlayerChannel.value ?: return
         if (active.parsedType != StreamContentType.LIVE) return
         val nowMs = System.currentTimeMillis()
-        if (targetEpochMs >= nowMs - 45_000L) {
+        if (targetEpochMs >= nowMs - 30_000L) {
             _activeCatchUp.value = null
             return
         }
-        val clampedTarget = targetEpochMs.coerceIn(nowMs - LIVE_TIMESHIFT_WINDOW_MS, nowMs - 60_000L)
+        val maxWindowMs = activeLiveArchiveWindowMs.value.coerceAtLeast(LIVE_TIMESHIFT_WINDOW_MS)
+        val clampedTarget = targetEpochMs.coerceIn(nowMs - maxWindowMs, nowMs - 60_000L)
         val playlists = (playlistsState.value as? UiState.Success)?.data.orEmpty()
         val owningPlaylist = playlists.firstOrNull { it.id == active.playlistId }
             ?: playlists.firstOrNull { pl ->
@@ -856,7 +890,14 @@ class IptvViewModel(
         val activeArchive = _activeCatchUp.value
         if (activeArchive != null) {
             if (activeArchive.isLiveTimeshift) {
-                _activeCatchUp.value = null
+                val segmentMs = (activeArchive.program.stopTimestampMs - activeArchive.program.startTimestampMs)
+                    .coerceAtLeast(60_000L)
+                val nextStartMs = activeArchive.timeshiftStartEpochMs + segmentMs
+                if (activeArchive.timeshiftStartEpochMs > 0L && nextStartMs < System.currentTimeMillis() - 90_000L) {
+                    seekLiveTimeshift(nextStartMs)
+                } else {
+                    _activeCatchUp.value = null
+                }
                 return
             }
             val programs = (_activeChannelEpgState.value as? UiState.Success)?.data.orEmpty()

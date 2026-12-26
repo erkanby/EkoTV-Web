@@ -371,10 +371,12 @@ class IptvRepository(
     ): ActiveCatchUpPlayback? {
         if (!playlist.isXtream || streamId.isBlank() || targetEpochMs <= 0L) return null
         val nowMs = System.currentTimeMillis()
-        val minuteStartMs = (targetEpochMs / 60_000L) * 60_000L
+        val maxPastMinuteMs = ((nowMs - 60_000L) / 60_000L) * 60_000L
+        val minuteStartMs = ((targetEpochMs / 60_000L) * 60_000L).coerceAtMost(maxPastMinuteMs)
         val initialOffsetMs = (targetEpochMs - minuteStartMs).coerceIn(0L, 59_000L)
         val behindMinutes = ((nowMs - minuteStartMs) / 60_000L).toInt().coerceAtLeast(1)
-        val durationMin = (behindMinutes + 30).coerceIn(45, 180)
+        // Request only already-recorded archive minutes (never future end-time that Xtream panels reject)
+        val durationMin = behindMinutes.coerceIn(1, 180)
         val serverOffsetMs = XtreamClient.estimateServerClockOffsetMs(epgPrograms)
         val urls = XtreamClient.buildLiveTimeshiftUrls(
             creds = XtreamCredentials(
