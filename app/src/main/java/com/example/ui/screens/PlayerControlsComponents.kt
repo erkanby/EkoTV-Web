@@ -853,26 +853,6 @@ internal fun PlayerBottomDock(
                         horizontalArrangement = Arrangement.spacedBy(if (isDockedSplitMode) 4.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DockActionChip(
-                            icon = Icons.Rounded.AspectRatio,
-                            label = aspectLabel,
-                            contentDescription = stringResource(R.string.cd_aspect),
-                            highlighted = aspectHighlighted,
-                            onClick = onCycleAspect,
-                            modifier = Modifier.testTag("player_aspect_button"),
-                        )
-
-                        DockActionChip(
-                            icon = if (hasSubtitles) Icons.Rounded.Subtitles else Icons.Rounded.Translate,
-                            label = langLabel,
-                            contentDescription = stringResource(R.string.cd_language),
-                            highlighted = langHighlighted,
-                            onClick = onOpenTracks,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .testTag("player_language_button"),
-                        )
-
                         if (showChannelsButton && onOpenChannels != null) {
                             DockActionChip(
                                 icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
@@ -894,6 +874,26 @@ internal fun PlayerBottomDock(
                                 modifier = Modifier.testTag("player_epg_button"),
                             )
                         }
+
+                        DockActionChip(
+                            icon = if (hasSubtitles) Icons.Rounded.Subtitles else Icons.Rounded.Translate,
+                            label = langLabel,
+                            contentDescription = stringResource(R.string.cd_language),
+                            highlighted = false,
+                            onClick = onOpenTracks,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .testTag("player_language_button"),
+                        )
+
+                        DockActionChip(
+                            icon = Icons.Rounded.AspectRatio,
+                            label = aspectLabel,
+                            contentDescription = stringResource(R.string.cd_aspect),
+                            highlighted = aspectHighlighted,
+                            onClick = onCycleAspect,
+                            modifier = Modifier.testTag("player_aspect_button"),
+                        )
 
                         if (canTimeshiftLive && onOpenTimeJump != null) {
                             DockActionChip(

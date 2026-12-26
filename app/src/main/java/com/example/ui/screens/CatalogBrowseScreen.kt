@@ -140,6 +140,12 @@ fun CatalogBrowseScreen(
     var selectedCategoryKey by rememberSaveable(contentType) {
         mutableStateOf(initialScrollState.selectedCategoryKey)
     }
+    var focusedCategoryKey by remember(contentType) {
+        mutableStateOf(selectedCategoryKey)
+    }
+    var pendingFocusContentTick by remember(contentType) {
+        mutableIntStateOf(0)
+    }
     var visibleLimit by rememberSaveable(contentType) {
         mutableIntStateOf(initialScrollState.visibleLimit.coerceAtLeast(BROWSE_PAGE_SIZE))
     }
@@ -182,6 +188,7 @@ fun CatalogBrowseScreen(
     val selectPlaylistFilter: (String?) -> Unit = { filterId ->
         if (selectedPlaylistFilterId != filterId) {
             selectedPlaylistFilterId = filterId
+            focusedCategoryKey = null
             selectedCategoryKey = null
             visibleLimit = BROWSE_PAGE_SIZE
             updateScrollState { state ->
@@ -198,6 +205,20 @@ fun CatalogBrowseScreen(
             selectedCategoryKey = catKey
             visibleLimit = BROWSE_PAGE_SIZE
         }
+    }
+
+    // Debounce heavy right-pane recomposition while rapidly moving up/down across categories on TV
+    LaunchedEffect(focusedCategoryKey) {
+        if (focusedCategoryKey != selectedCategoryKey) {
+            delay(140L)
+            selectCategory(focusedCategoryKey)
+        }
+    }
+
+    val openCategoryAndFocusContent: (String?) -> Unit = { catKey ->
+        focusedCategoryKey = catKey
+        selectCategory(catKey)
+        pendingFocusContentTick++
     }
 
     val playlists = (playlistsState as? UiState.Success)?.data.orEmpty()
@@ -739,10 +760,15 @@ fun CatalogBrowseScreen(
                 LaunchedEffect(splitCategoryListState, splitCatRestored) {
                     if (!splitCatRestored) return@LaunchedEffect
                     snapshotFlow {
-                        splitCategoryListState.firstVisibleItemIndex to splitCategoryListState.firstVisibleItemScrollOffset
+                        if (splitCategoryListState.isScrollInProgress) {
+                            null
+                        } else {
+                            splitCategoryListState.firstVisibleItemIndex to splitCategoryListState.firstVisibleItemScrollOffset
+                        }
                     }
                         .distinctUntilChanged()
-                        .collect { (idx, offset) ->
+                        .collect { settled ->
+                            val (idx, offset) = settled ?: return@collect
                             updateScrollState { state ->
                                 state.copy(
                                     categoryScrollIndex = idx,
@@ -750,6 +776,25 @@ fun CatalogBrowseScreen(
                                 )
                             }
                         }
+                }
+
+                // When user clicks a category, immediately transfer D-pad focus into the right content grid
+                LaunchedEffect(pendingFocusContentTick, selectedCategoryKey, displayed.firstOrNull()?.id) {
+                    if (pendingFocusContentTick == 0 || isOverlayOpen) return@LaunchedEffect
+                    if (selectedCategoryKey != focusedCategoryKey || displayed.isEmpty()) return@LaunchedEffect
+                    for (attempt in 0 until 8) {
+                        val firstVisible = splitGridListState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.key.toString().startsWith("srow_") }
+                        val visibleId = firstVisible?.let { extractAnchorItemId(it.key.toString()) }.orEmpty()
+                        val targetReq = visibleId.takeIf { it.isNotBlank() }?.let { itemFocusRequesters[it] }
+                            ?: displayed.firstNotNullOfOrNull { itemFocusRequesters[it.id] }
+                        if (targetReq != null && runCatching { targetReq.requestFocus() }.isSuccess) {
+                            pendingFocusContentTick = 0
+                            return@LaunchedEffect
+                        }
+                        delay(20L)
+                    }
+                    pendingFocusContentTick = 0
                 }
 
                 // Restore split-pane item grid position (survives category switches & portrait <-> landscape rotation)
@@ -776,14 +821,19 @@ fun CatalogBrowseScreen(
 
                 LaunchedEffect(splitGridListState, splitRestoreKey, cols) {
                     snapshotFlow {
-                        Triple(
-                            splitGridListState.firstVisibleItemIndex,
-                            splitGridListState.firstVisibleItemScrollOffset,
-                            splitGridListState.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.toString().orEmpty(),
-                        )
+                        if (splitGridListState.isScrollInProgress) {
+                            null
+                        } else {
+                            Triple(
+                                splitGridListState.firstVisibleItemIndex,
+                                splitGridListState.firstVisibleItemScrollOffset,
+                                splitGridListState.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.toString().orEmpty(),
+                            )
+                        }
                     }
                         .distinctUntilChanged()
-                        .collect { (idx, offset, firstKey) ->
+                        .collect { settled ->
+                            val (idx, offset, firstKey) = settled ?: return@collect
                             if (splitGridRestoredFor != splitRestoreKey) return@collect
                             val anchorId = extractAnchorItemId(firstKey)
                             updateScrollState { state ->
@@ -831,7 +881,7 @@ fun CatalogBrowseScreen(
                             verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 7.dp),
                         ) {
                             item(key = "split_cat_all") {
-                                val isAllSelected = selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID
+                                val isAllSelected = focusedCategoryKey == null || focusedCategoryKey == BROWSE_ALL_ID
                                 val rowRequester = remember { FocusRequester() }
                                 DisposableEffect(rowRequester) {
                                     categoryFocusRequesters["split_cat_all"] = rowRequester
@@ -841,10 +891,10 @@ fun CatalogBrowseScreen(
                                     name = "Tümü",
                                     count = totalSectionCount,
                                     highlighted = isAllSelected,
-                                    onClick = { selectCategory(BROWSE_ALL_ID) },
+                                    onClick = { openCategoryAndFocusContent(BROWSE_ALL_ID) },
                                     onFocused = {
                                         if (!suppressCategoryFocusSwitch) {
-                                            selectCategory(BROWSE_ALL_ID)
+                                            focusedCategoryKey = BROWSE_ALL_ID
                                         }
                                     },
                                     compact = isCompactLandscape,
@@ -854,7 +904,7 @@ fun CatalogBrowseScreen(
                                 )
                             }
                             items(sectionCategories, key = { (key, _) -> "scat_$key" }) { (key, cat) ->
-                                val isCatSelected = selectedCategoryKey == key
+                                val isCatSelected = focusedCategoryKey == key
                                 val rowKey = "scat_$key"
                                 val rowRequester = remember(rowKey) { FocusRequester() }
                                 DisposableEffect(rowKey, rowRequester) {
@@ -865,10 +915,10 @@ fun CatalogBrowseScreen(
                                     name = cat.name,
                                     count = cat.count,
                                     highlighted = isCatSelected,
-                                    onClick = { selectCategory(key) },
+                                    onClick = { openCategoryAndFocusContent(key) },
                                     onFocused = {
                                         if (!suppressCategoryFocusSwitch) {
-                                            selectCategory(key)
+                                            focusedCategoryKey = key
                                         }
                                     },
                                     compact = isCompactLandscape,
@@ -901,17 +951,7 @@ fun CatalogBrowseScreen(
                         modifier = Modifier.fillMaxHeight(),
                     )
 
-                    // RIGHT PANE: Category Header + Side-by-side grid items with gentle alpha crossfade (zero vertical jump)
-                    val paneAlpha = remember(contentType) { Animatable(1f) }
-                    var lastAnimatedCatKey by remember(contentType) { mutableStateOf(activeCatStorageKey) }
-                    LaunchedEffect(activeCatStorageKey) {
-                        if (activeCatStorageKey != lastAnimatedCatKey) {
-                            lastAnimatedCatKey = activeCatStorageKey
-                            paneAlpha.snapTo(0.76f)
-                            paneAlpha.animateTo(1f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
-                        }
-                    }
-
+                    // RIGHT PANE: Category Header + Side-by-side grid items
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -919,11 +959,7 @@ fun CatalogBrowseScreen(
                     ) {
                     LazyColumn(
                         state = splitGridListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = paneAlpha.value
-                            },
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = 12.dp,
                             bottom = if (isCompactLandscape) 24.dp else 48.dp,

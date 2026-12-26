@@ -306,7 +306,7 @@ fun PlayerScreen(
 
     var audioTracks by remember { mutableStateOf<List<SelectableTrack>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<SelectableTrack>>(emptyList()) }
-    var subtitlesDisabled by remember { mutableStateOf(false) }
+    var subtitlesDisabled by remember { mutableStateOf(true) }
     var audioOverrideActive by remember { mutableStateOf(false) }
 
     val speedOptions = remember { listOf(1f, 1.25f, 1.5f, 2f) }
@@ -394,6 +394,7 @@ fun PlayerScreen(
                     }
                     .setPreferredAudioLanguages("tr", "tur")
                     .setPreferredTextLanguages("tr", "tur")
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             )
         }
     }
@@ -672,6 +673,12 @@ fun PlayerScreen(
         audioTracks = emptyList()
         subtitleTracks = emptyList()
         audioOverrideActive = false
+        subtitlesDisabled = true
+        trackSelector.setParameters(
+            trackSelector.buildUponParameters()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        )
         videoQualityText = ""
         val isCatchUp = activeCatchUp != null
         val isSeekable = channel.parsedType == StreamContentType.VOD || isCatchUp
@@ -1910,7 +1917,7 @@ fun PlayerScreen(
                                 cycleAspectRatio()
                             },
                             langLabel = langLabel,
-                            langHighlighted = audioOverrideActive || (subtitleTracks.isNotEmpty() && !subtitlesDisabled),
+                            langHighlighted = false,
                             hasSubtitles = subtitleTracks.isNotEmpty() && !subtitlesDisabled,
                             onOpenTracks = {
                                 interactionTick++

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -27,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
@@ -43,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,11 +54,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -64,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ChannelItem
@@ -458,11 +468,18 @@ fun HomeScreen(
     val removeTarget = pendingRemoveTarget
     if (removeTarget != null) {
         val (targetItem, isHeroCard) = removeTarget
+        val liveFavorite = allChannels.firstOrNull { it.id == targetItem.id || it.streamUrl == targetItem.streamUrl }?.favorite
+            ?: targetItem.favorite
+        val resolvedTarget = targetItem.copy(favorite = liveFavorite)
         RemoveRecentConfirmDialog(
-            targetItem = targetItem,
+            targetItem = resolvedTarget,
+            onToggleFavorite = {
+                pendingRemoveTarget = null
+                onToggleFavorite(resolvedTarget)
+            },
             onConfirm = {
                 pendingRemoveTarget = null
-                onRemoveRecent(targetItem, isHeroCard)
+                onRemoveRecent(resolvedTarget, isHeroCard)
             },
             onDismiss = { pendingRemoveTarget = null },
         )
@@ -472,21 +489,63 @@ fun HomeScreen(
 @Composable
 private fun RemoveRecentConfirmDialog(
     targetItem: ChannelItem,
+    onToggleFavorite: () -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val errorColor = MaterialTheme.colorScheme.error
+    val primaryColor = MaterialTheme.colorScheme.primary
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val favoriteFocusRequester = remember { FocusRequester() }
+    var dialogReady by remember { mutableStateOf(false) }
+    var sawFreshSelectKeyDown by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(80L)
+        runCatching { favoriteFocusRequester.requestFocus() }
+        delay(260L)
+        dialogReady = true
+    }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (dialogReady) onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .widthIn(max = 368.dp),
+                .widthIn(max = 384.dp)
+                .onPreviewKeyEvent { event ->
+                    val code = event.nativeKeyEvent.keyCode
+                    val isSelectKey = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                        code == KeyEvent.KEYCODE_ENTER ||
+                        code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (!isSelectKey) return@onPreviewKeyEvent false
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.repeatCount == 0 && dialogReady) {
+                                sawFreshSelectKeyDown = true
+                                false
+                            } else {
+                                // Swallow auto-repeat key downs from the long-press that opened this dialog
+                                true
+                            }
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (!sawFreshSelectKeyDown) {
+                                // Swallow the trailing KeyUp of the long-press so it never auto-clicks or closes
+                                true
+                            } else {
+                                sawFreshSelectKeyDown = false
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                },
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
@@ -495,14 +554,13 @@ private fun RemoveRecentConfirmDialog(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        errorColor.copy(alpha = 0.42f),
+                        primaryColor.copy(alpha = 0.42f),
                         outlineColor.copy(alpha = 0.7f),
                     )
                 ),
             ),
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
-                // Subtle top ambient crimson wash matching EkoTV's dark cinema depth
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -510,7 +568,7 @@ private fun RemoveRecentConfirmDialog(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    errorColor.copy(alpha = 0.14f),
+                                    primaryColor.copy(alpha = 0.12f),
                                     Color.Transparent,
                                 )
                             )
@@ -521,45 +579,8 @@ private fun RemoveRecentConfirmDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Header: soft circular badge + title & subtitle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            modifier = Modifier.size(40.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            border = BorderStroke(1.dp, errorColor.copy(alpha = 0.45f)),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.remove_recent_title),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = stringResource(R.string.remove_recent_subtitle),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
                     // Recessed item preview strip
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -577,7 +598,7 @@ private fun RemoveRecentConfirmDialog(
                             ChannelLogo(
                                 title = targetItem.title,
                                 logoUrl = targetItem.logoUrl,
-                                size = 32.dp,
+                                size = 34.dp,
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -603,65 +624,90 @@ private fun RemoveRecentConfirmDialog(
                         }
                     }
 
-                    Text(
-                        text = stringResource(R.string.remove_recent_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    // Equal-weight sleek glass pill buttons (48.dp height for accessible touch target)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    // Action 1: Add / Remove Favorite
+                    Surface(
+                        onClick = onToggleFavorite,
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .focusRequester(favoriteFocusRequester)
+                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                            .testTag("toggle_favorite_recent_button"),
                     ) {
-                        Surface(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, outlineColor.copy(alpha = 0.85f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("cancel_remove_recent_button"),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = stringResource(R.string.cancel_action),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                )
-                            }
+                            Icon(
+                                imageVector = if (targetItem.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (targetItem.favorite) "Favorilerden Çıkar" else "Favorilere Ekle",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                            )
                         }
+                    }
 
-                        Surface(
-                            onClick = onConfirm,
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            border = BorderStroke(1.dp, errorColor.copy(alpha = 0.65f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("confirm_remove_recent_button"),
+                    // Action 2: Remove from Recently Watched
+                    Surface(
+                        onClick = onConfirm,
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, errorColor.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                            .testTag("confirm_remove_recent_button"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.remove_recent_action),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    maxLines = 1,
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.remove_recent_title),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    // Action 3: Cancel
+                    Surface(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, outlineColor.copy(alpha = 0.85f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                            .testTag("cancel_remove_recent_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.cancel_action),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }

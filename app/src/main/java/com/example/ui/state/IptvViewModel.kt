@@ -1254,6 +1254,10 @@ class IptvViewModel(
                 if (detail != null && detail.id == channel.id) {
                     _selectedDetailItem.value = detail.copy(favorite = toggled)
                 }
+                _toastMessage.tryEmit(
+                    if (toggled) "${channel.title} favorilere eklendi."
+                    else "${channel.title} favorilerden çıkarıldı."
+                )
             }.onFailure { err ->
                 _toastMessage.tryEmit(err.localizedMessage ?: "Favori güncellenemedi.")
             }

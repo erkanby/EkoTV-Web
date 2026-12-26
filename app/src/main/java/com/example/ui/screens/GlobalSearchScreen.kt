@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,9 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -114,6 +122,9 @@ fun GlobalSearchScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedTypeRaw by rememberSaveable { mutableStateOf<String?>(null) }
+    var isEditingQuery by remember { mutableStateOf(false) }
+    val searchInputFocusRequester = remember { FocusRequester() }
+    val searchTriggerFocusRequester = remember { FocusRequester() }
     val selectedFilter = selectedTypeRaw?.let { StreamContentType.fromRaw(it) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -127,13 +138,23 @@ fun GlobalSearchScreen(
     }
 
     val dismissKeyboard: () -> Unit = {
+        isEditingQuery = false
         focusManager.clearFocus(force = true)
         hideImeOnly()
     }
 
     LaunchedEffect(isOverlayOpen) {
         if (isOverlayOpen) {
+            isEditingQuery = false
             hideImeOnly()
+        }
+    }
+
+    LaunchedEffect(isEditingQuery) {
+        if (isEditingQuery && !isOverlayOpen) {
+            delay(40L)
+            runCatching { searchInputFocusRequester.requestFocus() }
+            keyboardController?.show()
         }
     }
 
@@ -194,7 +215,12 @@ fun GlobalSearchScreen(
         isSearching = false
     }
 
-    if (query.isNotEmpty() && !isOverlayOpen) {
+    if (isEditingQuery && !isOverlayOpen) {
+        BackHandler {
+            isEditingQuery = false
+            hideImeOnly()
+        }
+    } else if (query.isNotEmpty() && !isOverlayOpen) {
         BackHandler {
             dismissKeyboard()
             query = ""
@@ -222,10 +248,14 @@ fun GlobalSearchScreen(
     ) {
         val isCompactLandscape = maxWidth >= 520.dp && maxHeight < 500.dp
         val useWide = maxWidth >= 700.dp || isCompactLandscape
-        val posterCols = if (maxWidth >= 1040.dp) 4 else if (useWide) 3 else 2
-        val liveCols = if (maxWidth >= 1040.dp) 3 else if (useWide) 3 else 2
         val maxContentWidth = if (useWide) 1240.dp else 840.dp
         val horizontalPad = if (isCompactLandscape) 12.dp else if (useWide) 24.dp else 16.dp
+        val effectiveContentWidth = minOf(maxWidth, maxContentWidth) - (horizontalPad * 2)
+        val targetPosterWidth = if (isCompactLandscape) 112.dp else if (useWide) 136.dp else 110.dp
+        val posterCols = ((effectiveContentWidth + 10.dp) / (targetPosterWidth + 10.dp))
+            .toInt()
+            .coerceIn(3, 7)
+        val liveCols = if (maxWidth >= 1040.dp) 3 else if (useWide) 3 else 2
 
         LazyColumn(
             modifier = Modifier
@@ -285,56 +315,148 @@ fun GlobalSearchScreen(
             }
 
             item(key = "search_input") {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { if (!isOverlayOpen) query = it },
-                    enabled = !isOverlayOpen,
-                    readOnly = isOverlayOpen,
-                    placeholder = { Text(stringResource(R.string.global_search_hint)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingIcon = {
-                        when {
-                            isSearching -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .padding(end = 12.dp)
-                                        .size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                if (isEditingQuery && !isOverlayOpen) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { if (!isOverlayOpen) query = it },
+                        enabled = !isOverlayOpen,
+                        readOnly = isOverlayOpen,
+                        placeholder = { Text(stringResource(R.string.global_search_hint)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingIcon = {
+                            when {
+                                isSearching -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier
+                                            .padding(end = 12.dp)
+                                            .size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                query.isNotEmpty() -> {
+                                    IconButton(
+                                        onClick = { query = "" },
+                                        enabled = !isOverlayOpen,
+                                        modifier = Modifier
+                                            .focusProperties { canFocus = !isOverlayOpen }
+                                            .testTag("global_search_clear_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = stringResource(R.string.global_search_clear),
+                                        )
+                                    }
+                                }
                             }
-                            query.isNotEmpty() -> {
-                                IconButton(
-                                    onClick = { query = "" },
-                                    enabled = !isOverlayOpen,
-                                    modifier = Modifier
-                                        .focusProperties { canFocus = !isOverlayOpen }
-                                        .testTag("global_search_clear_button"),
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                isEditingQuery = false
+                                hideImeOnly()
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchInputFocusRequester)
+                            .focusProperties { canFocus = !isOverlayOpen }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Clear,
-                                        contentDescription = stringResource(R.string.global_search_clear),
+                                    isEditingQuery = false
+                                    hideImeOnly()
+                                    false
+                                } else {
+                                    false
+                                }
+                            }
+                            .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
+                            .testTag("global_search_input"),
+                    )
+                } else {
+                    val triggerShape = RoundedCornerShape(18.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp)
+                                .focusRequester(searchTriggerFocusRequester)
+                                .focusProperties { canFocus = !isOverlayOpen }
+                                .tvFocusHighlight(shape = triggerShape)
+                                .clip(triggerShape)
+                                .clickable(enabled = !isOverlayOpen) {
+                                    isEditingQuery = true
+                                }
+                                .testTag("global_search_input"),
+                            shape = triggerShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = query.ifBlank { stringResource(R.string.global_search_hint) },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (query.isBlank()) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isSearching) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { dismissKeyboard() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusProperties { canFocus = !isOverlayOpen }
-                        .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
-                        .testTag("global_search_input"),
-                )
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { query = "" },
+                                enabled = !isOverlayOpen,
+                                modifier = Modifier
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                                    .testTag("global_search_clear_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Clear,
+                                    contentDescription = stringResource(R.string.global_search_clear),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (query.trim().isNotEmpty()) {

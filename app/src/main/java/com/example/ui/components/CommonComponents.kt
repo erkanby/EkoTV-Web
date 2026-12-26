@@ -398,18 +398,12 @@ fun PosterMediaCard(
             .tvFocusHighlight(shape = shape, focusedScale = 1.03f)
             .clip(shape)
             .then(cardFocusModifier)
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(
-                        onClick = onClick,
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongClick()
-                        },
-                    )
-                } else {
-                    Modifier.clickable(onClick = onClick)
-                }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    (onLongClick ?: onToggleFavorite)()
+                },
             )
             .testTag("poster_card_${channel.id}"),
         shape = shape,
@@ -494,25 +488,6 @@ fun PosterMediaCard(
                             )
                         }
                     }
-                    val isTv = rememberIsTelevision()
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .focusProperties { canFocus = !isTv }
-                            .tvFocusHighlight(shape = CircleShape)
-                            .clickable(onClick = onToggleFavorite)
-                            .testTag("poster_fav_${channel.id}"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = stringResource(R.string.cd_favorite),
-                            tint = if (channel.favorite) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
                 }
                 if (channel.progressFraction > 0f) {
                     Spacer(Modifier.height(6.dp))
@@ -533,22 +508,31 @@ fun PosterMediaCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChannelCard(
     channel: ChannelItem,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val isPosterItem = channel.parsedType == StreamContentType.VOD || channel.parsedType == StreamContentType.SERIES
+    val haptic = LocalHapticFeedback.current
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onPlay)
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    (onLongClick ?: onToggleFavorite)()
+                },
+            )
             .testTag("channel_card_${channel.id}"),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -630,17 +614,7 @@ fun ChannelCard(
                 if (trailingAction != null) {
                     trailingAction()
                 }
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.testTag("fav_button_${channel.id}"),
-                ) {
-                    Icon(
-                        imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (channel.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                Spacer(Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -968,6 +942,7 @@ fun CategoryRowCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiveChannelGridCard(
     channel: ChannelItem,
@@ -975,9 +950,10 @@ fun LiveChannelGridCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
 ) {
-    val isTv = rememberIsTelevision()
+    val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(if (compact) 11.dp else 13.dp)
     Surface(
         modifier = modifier
@@ -985,7 +961,13 @@ fun LiveChannelGridCard(
             .tvFocusHighlight(shape = shape)
             .clip(shape)
             .then(cardFocusModifier)
-            .clickable(onClick = onPlay)
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    (onLongClick ?: onToggleFavorite)()
+                },
+            )
             .testTag("live_grid_card_${channel.id}"),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -996,7 +978,7 @@ fun LiveChannelGridCard(
                 .fillMaxWidth()
                 .padding(
                     start = if (compact) 8.dp else 10.dp,
-                    end = 4.dp,
+                    end = if (compact) 8.dp else 10.dp,
                     top = if (compact) 6.dp else 8.dp,
                     bottom = if (compact) 6.dp else 8.dp,
                 ),
@@ -1049,25 +1031,6 @@ fun LiveChannelGridCard(
                         )
                     }
                 }
-            }
-
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .focusProperties { canFocus = !isTv }
-                    .tvFocusHighlight(shape = CircleShape)
-                    .clickable(onClick = onToggleFavorite)
-                    .testTag("live_grid_fav_${channel.id}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = stringResource(R.string.cd_favorite),
-                    tint = if (channel.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
             }
         }
     }
