@@ -39,7 +39,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -65,6 +69,7 @@ import com.example.ui.components.ImdbRatingBadge
 import com.example.ui.components.PosterThumbnail
 import com.example.ui.components.StreamTypeBadge
 import com.example.ui.components.tvFocusHighlight
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,11 +81,48 @@ fun MediaDetailSheet(
     onToggleFavorite: (ChannelItem) -> Unit,
     onPlayVod: (ChannelItem, Boolean) -> Unit,
     onPlayEpisode: (ChannelItem, SeriesEpisode) -> Unit,
+    watchedChannels: List<ChannelItem> = emptyList(),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isSeries = item.parsedType == StreamContentType.SERIES
+    val primaryActionFocusRequester = remember(item.id) { FocusRequester() }
 
     val seriesDetail = (seriesDetailState as? UiState.Success)?.data
+    val watchedByUrl = remember(watchedChannels) {
+        watchedChannels.associateBy { it.streamUrl }
+    }
+    val seriesResumeTarget = remember(seriesDetail, watchedByUrl) {
+        if (seriesDetail == null) return@remember null
+        val allEpisodes = seriesDetail.seasons.entries
+            .sortedBy { it.key }
+            .flatMap { (_, eps) -> eps.sortedBy { it.episodeNumber } }
+        if (allEpisodes.isEmpty()) return@remember null
+        val watchedMatches = allEpisodes.mapNotNull { ep ->
+            val progress = watchedByUrl[ep.streamUrl]
+            if (progress != null && (progress.lastPlayedAt != null || progress.positionMs > 0L)) {
+                ep to progress
+            } else {
+                null
+            }
+        }
+        val latestWatched = watchedMatches.maxWithOrNull(
+            compareBy<Pair<SeriesEpisode, ChannelItem>> { it.second.lastPlayedAt?.seconds ?: 0L }
+                .thenBy { it.second.lastPlayedAt?.nanoseconds ?: 0 }
+                .thenBy { it.second.updatedAt?.seconds ?: 0L }
+        )
+        latestWatched ?: (allEpisodes.first() to null)
+    }
+
+    LaunchedEffect(item.id, isSeries, seriesResumeTarget?.first?.id) {
+        if (!isSeries || seriesResumeTarget != null) {
+            delay(120L)
+            try {
+                primaryActionFocusRequester.requestFocus()
+            } catch (_: Exception) {
+                // Ignore if primary action isn't attached yet
+            }
+        }
+    }
     val displayPoster = when {
         !vodDetailInfo?.coverUrl.isNullOrBlank() -> vodDetailInfo!!.coverUrl
         !seriesDetail?.coverUrl.isNullOrBlank() -> seriesDetail!!.coverUrl
@@ -150,7 +192,9 @@ fun MediaDetailSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = { onToggleFavorite(item) },
-                                modifier = Modifier.testTag("detail_favorite_button"),
+                                modifier = Modifier
+                                    .tvFocusHighlight(shape = CircleShape)
+                                    .testTag("detail_favorite_button"),
                             ) {
                                 Icon(
                                     imageVector = if (item.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -160,7 +204,9 @@ fun MediaDetailSheet(
                             }
                             IconButton(
                                 onClick = onDismiss,
-                                modifier = Modifier.testTag("detail_close_button"),
+                                modifier = Modifier
+                                    .tvFocusHighlight(shape = CircleShape)
+                                    .testTag("detail_close_button"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
@@ -234,7 +280,7 @@ fun MediaDetailSheet(
             }
 
             if (!isSeries) {
-                // VOD Action Buttons
+                // VOD Action Buttons — auto-focused so pressing OK resumes/plays immediately
                 Button(
                     onClick = { onPlayVod(item, false) },
                     shape = RoundedCornerShape(14.dp),
@@ -245,6 +291,8 @@ fun MediaDetailSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .focusRequester(primaryActionFocusRequester)
+                        .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
                         .testTag("detail_play_button"),
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -266,6 +314,7 @@ fun MediaDetailSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
                             .testTag("detail_restart_button"),
                     ) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -330,8 +379,45 @@ fun MediaDetailSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
-                            var selectedSeason by remember(seasonKeys) { mutableIntStateOf(seasonKeys.first()) }
+                            val resumeEp = seriesResumeTarget?.first
+                            val resumeProgress = seriesResumeTarget?.second
+                            val initialSeason = resumeEp?.seasonNumber?.takeIf { it in seasonKeys } ?: seasonKeys.first()
+                            var selectedSeason by remember(seasonKeys, initialSeason) { mutableIntStateOf(initialSeason) }
                             val episodes = seriesDetailState.data.seasons[selectedSeason].orEmpty()
+
+                            if (resumeEp != null) {
+                                val hasProgress = resumeProgress != null && resumeProgress.hasResumableProgress
+                                val label = if (hasProgress) {
+                                    "${stringResource(R.string.resume_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber} (${FormatUtils.formatDuration(resumeProgress!!.positionMs)})"
+                                } else if (resumeProgress != null) {
+                                    "${stringResource(R.string.resume_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
+                                } else {
+                                    "${stringResource(R.string.watch_now)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
+                                }
+                                Button(
+                                    onClick = { onPlayEpisode(item, resumeEp) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .focusRequester(primaryActionFocusRequester)
+                                        .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                                        .testTag("detail_series_continue_button"),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
 
                             if (seasonKeys.size > 1) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

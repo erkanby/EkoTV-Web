@@ -485,6 +485,9 @@ private fun searchAcrossCatalogs(
     ): ChannelItem {
         val overlay = overlayByUrl[p.streamUrl]
         return overlay?.copy(
+            contentType = p.contentType.raw,
+            positionMs = if (p.contentType == StreamContentType.LIVE) 0L else overlay.positionMs,
+            durationMs = if (p.contentType == StreamContentType.LIVE) 0L else overlay.durationMs,
             categoryId = p.categoryId,
             groupName = p.groupName,
             playlistId = playlistId,
@@ -801,7 +804,15 @@ private fun LazyListScope.searchLiveGridItems(
             rowItems.forEach { channel ->
                 LiveChannelGridCard(
                     channel = channel,
-                    onPlay = { onSelectChannel(channel) },
+                    onPlay = {
+                        onSelectChannel(
+                            channel.copy(
+                                contentType = StreamContentType.LIVE.raw,
+                                positionMs = 0L,
+                                durationMs = 0L,
+                            )
+                        )
+                    },
                     onToggleFavorite = { onToggleFavorite(channel) },
                     compact = compact,
                     modifier = Modifier.weight(1f),

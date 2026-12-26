@@ -768,7 +768,11 @@ class IptvRepository(
             }
 
             // Never flip a LIVE or SERIES stream into VOD even if the server exposes a DVR buffer duration.
-            val resolvedType = channel.parsedType
+            val resolvedType = if (safeUrl.contains("/live/", ignoreCase = true)) {
+                StreamContentType.LIVE
+            } else {
+                channel.parsedType
+            }
             val safeDuration = if (resolvedType == StreamContentType.VOD) {
                 durationMs.coerceIn(0L, MAX_DURATION_MS)
             } else {

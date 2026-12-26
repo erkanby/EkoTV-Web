@@ -148,7 +148,13 @@ fun HomeScreen(
             .take(12)
             .map { ch ->
                 val days = liveArchiveDays[ch.streamUrl]
-                if (days != null) ch.copy(tvArchive = true, tvArchiveDuration = maxOf(ch.tvArchiveDuration, days)) else ch
+                ch.copy(
+                    contentType = StreamContentType.LIVE.raw,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    tvArchive = ch.tvArchive || days != null,
+                    tvArchiveDuration = if (days != null) maxOf(ch.tvArchiveDuration, days) else ch.tvArchiveDuration,
+                )
             }
     }
     val recentSeries = remember(watchedSorted, isLiveChannel) {
@@ -902,7 +908,8 @@ private fun RecentLiveCard(
     val haptic = LocalHapticFeedback.current
     Surface(
         modifier = Modifier
-            .width(168.dp)
+            .width(188.dp)
+            .height(94.dp)
             .tvFocusHighlight(shape = RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
@@ -917,39 +924,46 @@ private fun RecentLiveCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(32.dp),
             ) {
-                ChannelLogo(title = channel.title, logoUrl = channel.logoUrl, size = 28.dp)
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ChannelLogo(title = channel.title, logoUrl = channel.logoUrl, size = 30.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    StreamTypeBadge(type = StreamContentType.LIVE)
                     if (channel.tvArchive) {
                         CatchUpBadge(archiveDays = channel.tvArchiveDuration, compact = true)
                     }
+                    StreamTypeBadge(type = StreamContentType.LIVE)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = channel.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = channel.lastDeviceName.ifBlank { channel.groupName },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = channel.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = channel.lastDeviceName.ifBlank { channel.groupName },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

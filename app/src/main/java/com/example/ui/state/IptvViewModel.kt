@@ -350,8 +350,8 @@ class IptvViewModel(
                     externalId = p.externalId,
                     categoryId = p.categoryId,
                     favorite = cloud?.favorite ?: false,
-                    positionMs = cloud?.positionMs ?: 0L,
-                    durationMs = cloud?.durationMs ?: 0L,
+                    positionMs = if (p.contentType == StreamContentType.LIVE) 0L else (cloud?.positionMs ?: 0L),
+                    durationMs = if (p.contentType == StreamContentType.LIVE) 0L else (cloud?.durationMs ?: 0L),
                     tvArchive = p.tvArchive,
                     tvArchiveDuration = p.tvArchiveDuration,
                     epgChannelId = p.epgChannelId,
@@ -453,7 +453,24 @@ class IptvViewModel(
         _pendingJump.value = null
     }
 
+    private fun isKnownLiveStream(channel: ChannelItem): Boolean {
+        if (channel.parsedType == StreamContentType.LIVE) return true
+        val url = channel.streamUrl
+        if (url.contains("/live/", ignoreCase = true)) return true
+        return _xtreamCatalogs.value.values.any { url in it.liveStreamUrlSet }
+    }
+
     fun onItemSelected(channel: ChannelItem) {
+        if (isKnownLiveStream(channel)) {
+            openPlayer(
+                channel.copy(
+                    contentType = StreamContentType.LIVE.raw,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                )
+            )
+            return
+        }
         when (channel.parsedType) {
             StreamContentType.LIVE -> openPlayer(channel)
             StreamContentType.VOD -> openMediaDetail(channel)
@@ -462,6 +479,16 @@ class IptvViewModel(
     }
 
     fun openMediaDetail(channel: ChannelItem) {
+        if (isKnownLiveStream(channel)) {
+            openPlayer(
+                channel.copy(
+                    contentType = StreamContentType.LIVE.raw,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                )
+            )
+            return
+        }
         val currentList = (channelsState.value as? UiState.Success)?.data.orEmpty()
         val matched = currentList.firstOrNull { it.id == channel.id || it.streamUrl == channel.streamUrl }
         val resolved = if (matched != null) {
@@ -779,7 +806,7 @@ class IptvViewModel(
         val matched = currentList.firstOrNull { it.id == channel.id || it.streamUrl == channel.streamUrl }
         val latestSync = syncState.value
         val candidate = matched ?: channel
-        val isLiveTarget = channel.parsedType == StreamContentType.LIVE || candidate.parsedType == StreamContentType.LIVE
+        val isLiveTarget = isKnownLiveStream(channel) || isKnownLiveStream(candidate)
         val resolvedPosition = if (forceFromStart || isLiveTarget) {
             0L
         } else {
@@ -800,6 +827,7 @@ class IptvViewModel(
         }
         val enriched = enrichChannelFromCatalog(
             candidate.copy(
+                contentType = if (isLiveTarget) StreamContentType.LIVE.raw else candidate.contentType,
                 favorite = matched?.favorite ?: channel.favorite,
                 positionMs = resolvedPosition,
                 durationMs = resolvedDuration,

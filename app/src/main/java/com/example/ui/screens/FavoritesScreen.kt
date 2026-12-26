@@ -86,7 +86,7 @@ fun FavoritesScreen(
     val selectedGroupFilter = selectedGroupRaw?.let { StreamContentType.fromRaw(it) }
     val allChannels = (channelsState as? UiState.Success)?.data.orEmpty()
 
-    val baseTabItems = remember(allChannels, selectedTab, liveArchiveDays) {
+    val baseTabItems = remember(allChannels, selectedTab, liveStreamUrls, liveArchiveDays) {
         val base = if (selectedTab == 0) {
             allChannels.filter { it.favorite }
         } else {
@@ -94,9 +94,16 @@ fun FavoritesScreen(
                 .sortedByDescending { it.lastPlayedAt?.toDate()?.time ?: 0L }
         }
         base.map { ch ->
+            val isLive = classifyFavoriteGroup(ch, liveStreamUrls) == StreamContentType.LIVE
             val days = liveArchiveDays[ch.streamUrl]
-            if (days != null) {
-                ch.copy(tvArchive = true, tvArchiveDuration = maxOf(ch.tvArchiveDuration, days))
+            if (isLive) {
+                ch.copy(
+                    contentType = StreamContentType.LIVE.raw,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    tvArchive = ch.tvArchive || days != null,
+                    tvArchiveDuration = if (days != null) maxOf(ch.tvArchiveDuration, days) else ch.tvArchiveDuration,
+                )
             } else {
                 ch
             }

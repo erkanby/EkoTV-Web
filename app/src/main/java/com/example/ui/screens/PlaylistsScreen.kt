@@ -260,6 +260,9 @@ fun PlaylistsScreen(
                     val p = entry.parsed
                     val existing = overlayByUrl[p.streamUrl]
                     existing?.copy(
+                        contentType = p.contentType.raw,
+                        positionMs = if (p.contentType == StreamContentType.LIVE) 0L else existing.positionMs,
+                        durationMs = if (p.contentType == StreamContentType.LIVE) 0L else existing.durationMs,
                         categoryId = p.categoryId,
                         externalId = existing.externalId.ifBlank { p.externalId },
                         tvArchive = existing.tvArchive || p.tvArchive,

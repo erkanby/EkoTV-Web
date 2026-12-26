@@ -41,14 +41,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -813,11 +818,35 @@ fun CategoryRowCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    onFocused: (() -> Unit)? = null,
 ) {
     val corner = if (compact) 12.dp else 16.dp
+    val latestOnFocused by rememberUpdatedState(onFocused)
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (onFocused != null) {
+                    Modifier
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                latestOnFocused?.invoke()
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type == PointerEventType.Enter) {
+                                        latestOnFocused?.invoke()
+                                    }
+                                }
+                            }
+                        }
+                } else {
+                    Modifier
+                }
+            )
             .tvFocusHighlight(shape = RoundedCornerShape(corner))
             .clip(RoundedCornerShape(corner))
             .clickable(onClick = onClick),

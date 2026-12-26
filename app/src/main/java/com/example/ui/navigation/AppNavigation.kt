@@ -108,10 +108,10 @@ private enum class AppTab(
     val unselectedIcon: ImageVector,
 ) {
     HOME("home", R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
-    SEARCH("search", R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search),
     LIVE("live", R.string.nav_live, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv),
     SERIES("series", R.string.nav_series, Icons.Rounded.Tv, Icons.Outlined.Tv),
     MOVIES("movies", R.string.nav_movies, Icons.Rounded.Movie, Icons.Outlined.Movie),
+    SEARCH("search", R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search),
     FAVORITES("favorites", R.string.nav_favorites, Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
 }
 
@@ -247,7 +247,7 @@ private fun AuthenticatedAppShell(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 floatingActionButton = {
-                    if ((!useRail || isCompactLandscape) && !showProfile && showPlaylists) {
+                    if (!showProfile && showPlaylists) {
                         FloatingActionButton(
                             onClick = { showAddSheet = true },
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -364,22 +364,6 @@ private fun AuthenticatedAppShell(
                         } else {
                             NavigationRail(
                                 containerColor = MaterialTheme.colorScheme.surface,
-                                header = {
-                                    FloatingActionButton(
-                                        onClick = { showAddSheet = true },
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier
-                                            .padding(top = 8.dp)
-                                            .testTag("rail_add_playlist"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = stringResource(R.string.add_playlist),
-                                        )
-                                    }
-                                },
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -719,10 +703,12 @@ private fun AuthenticatedAppShell(
 
     val detailItem = selectedDetailItem
     if (detailItem != null) {
+        val watchedChannels = (channelsState as? com.example.data.UiState.Success)?.data.orEmpty()
         MediaDetailSheet(
             item = detailItem,
             seriesDetailState = seriesDetailState,
             vodDetailInfo = vodDetailInfo,
+            watchedChannels = watchedChannels,
             onDismiss = viewModel::closeMediaDetail,
             onToggleFavorite = viewModel::toggleFavorite,
             onPlayVod = { ch, restart -> viewModel.openPlayer(ch, forceFromStart = restart) },

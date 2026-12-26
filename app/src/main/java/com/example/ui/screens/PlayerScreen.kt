@@ -80,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -174,6 +175,9 @@ fun PlayerScreen(
     val isTv = rememberIsTelevision()
     val playerFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
+    val channelEdgeFocusRequester = remember { FocusRequester() }
+    val prevButtonFocusRequester = remember { FocusRequester() }
+    val nextButtonFocusRequester = remember { FocusRequester() }
 
     val isLiveChannel = channel.parsedType == StreamContentType.LIVE
     var isFullscreenRequested by rememberSaveable { mutableStateOf(false) }
@@ -1569,7 +1573,12 @@ fun PlayerScreen(
                                     .padding(
                                         start = if (showDockedEpgLayout) 2.dp else 8.dp,
                                         bottom = if (showDockedEpgLayout) 22.dp else 0.dp,
-                                    ),
+                                    )
+                                    .focusRequester(channelEdgeFocusRequester)
+                                    .focusProperties {
+                                        left = FocusRequester.Cancel
+                                        right = prevButtonFocusRequester
+                                    },
                             )
                         }
 
@@ -1592,7 +1601,16 @@ fun PlayerScreen(
                                     triggerSave()
                                     onPreviousChannel()
                                 },
-                                modifier = Modifier.testTag("player_prev_button"),
+                                modifier = Modifier
+                                    .focusRequester(prevButtonFocusRequester)
+                                    .focusProperties {
+                                        left = if (categoryChannels.isNotEmpty()) {
+                                            channelEdgeFocusRequester
+                                        } else {
+                                            FocusRequester.Cancel
+                                        }
+                                    }
+                                    .testTag("player_prev_button"),
                             )
 
                             if (canSeekTransport) {
@@ -1644,7 +1662,12 @@ fun PlayerScreen(
                                     triggerSave()
                                     onNextChannel()
                                 },
-                                modifier = Modifier.testTag("player_next_button"),
+                                modifier = Modifier
+                                    .focusRequester(nextButtonFocusRequester)
+                                    .focusProperties {
+                                        right = FocusRequester.Cancel
+                                    }
+                                    .testTag("player_next_button"),
                             )
                         }
 
@@ -1725,6 +1748,10 @@ fun PlayerScreen(
                                 interactionTick++
                                 seekLiveToWallTime(liveTimelinePreviewMs)
                             },
+                            onSeekBarInteraction = {
+                                interactionTick++
+                            },
+                            playPauseFocusRequester = playPauseFocusRequester,
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }

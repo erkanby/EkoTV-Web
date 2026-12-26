@@ -14,10 +14,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.indication
@@ -84,21 +87,31 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -516,6 +529,8 @@ internal fun PlayerBottomDock(
     liveTimelinePreviewMs: Long = 0L,
     onLiveTimelineChange: (Long) -> Unit = {},
     onLiveTimelineFinish: () -> Unit = {},
+    onSeekBarInteraction: () -> Unit = {},
+    playPauseFocusRequester: FocusRequester? = null,
 ) {
     val liveWindowDurationMs = 2L * 60L * 60L * 1000L
     val safeLiveNowMs = if (liveWindowNowMs > 0L) liveWindowNowMs else System.currentTimeMillis()
@@ -671,6 +686,8 @@ internal fun PlayerBottomDock(
                         )
                     }
 
+                    val liveStepFraction = ((maxOf(seekStepSeconds, 60L) * 1000f) / liveWindowDurationMs.toFloat())
+                        .coerceIn(0.008f, 0.05f)
                     SlimPlayerSeekBar(
                         fraction = liveFraction,
                         enabled = canTimeshiftLive,
@@ -679,6 +696,9 @@ internal fun PlayerBottomDock(
                         thumbRingColor = if (isLiveAtEdge) LivePulseRed else MaterialTheme.colorScheme.secondary,
                         isDragging = isDraggingLiveTimeline,
                         compact = isDockedSplitMode,
+                        dpadStepFraction = liveStepFraction,
+                        onDpadInteraction = onSeekBarInteraction,
+                        upFocusRequester = playPauseFocusRequester,
                         onValueChange = { f ->
                             onLiveTimelineChange(liveWindowStartMs + (f * liveWindowDurationMs).toLong())
                         },
@@ -728,6 +748,9 @@ internal fun PlayerBottomDock(
                             )
                         }
                     }
+                    val vodStepFraction = if (durationMs > 0L) {
+                        ((seekStepSeconds.coerceIn(5L, 30L) * 1000f) / durationMs.toFloat()).coerceIn(0.005f, 0.05f)
+                    } else 0.02f
                     SlimPlayerSeekBar(
                         fraction = vodFraction,
                         enabled = true,
@@ -736,6 +759,9 @@ internal fun PlayerBottomDock(
                         thumbRingColor = MaterialTheme.colorScheme.primary,
                         isDragging = isDraggingSlider,
                         compact = isDockedSplitMode,
+                        dpadStepFraction = vodStepFraction,
+                        onDpadInteraction = onSeekBarInteraction,
+                        upFocusRequester = playPauseFocusRequester,
                         onValueChange = { f -> onSliderChange((f * durationMs).toLong()) },
                         onValueChangeFinished = onSliderFinish,
                         modifier = Modifier
@@ -929,7 +955,7 @@ internal fun PlayerBottomDock(
         if (isTv) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Yön Tuşları: Kontrollerde Gezin  •  OK: Seç  •  CH+/CH-: Kanal Değiştir  •  Geri: Kapat",
+                text = "Yön Tuşları: Gezin  •  Zaman Çubuğu (◀/▶): İleri/Geri Sar  •  CH+/CH-: Kanal  •  Geri: Kapat",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.65f),
                 maxLines = 1,
@@ -951,38 +977,161 @@ internal fun SlimPlayerSeekBar(
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    dpadStepFraction: Float = 0.02f,
+    onDpadInteraction: () -> Unit = {},
+    upFocusRequester: FocusRequester? = null,
 ) {
     val clamped = fraction.coerceIn(0f, 1f)
+    val latestClamped by rememberUpdatedState(clamped)
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnFinish by rememberUpdatedState(onValueChangeFinished)
+    val latestStepFraction by rememberUpdatedState(dpadStepFraction)
+    val latestOnDpadInteraction by rememberUpdatedState(onDpadInteraction)
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    var dpadScrubActive by remember { mutableStateOf(false) }
+    var dpadScrubFraction by remember { mutableFloatStateOf(clamped) }
+    var dpadScrubTick by remember { mutableIntStateOf(0) }
+
+    // Commit pending D-pad seek automatically after short pause or if focus leaves the bar
+    LaunchedEffect(dpadScrubActive, dpadScrubTick) {
+        if (dpadScrubActive) {
+            delay(450L)
+            dpadScrubActive = false
+            latestOnFinish()
+        }
+    }
+    LaunchedEffect(isFocused) {
+        if (!isFocused && dpadScrubActive) {
+            dpadScrubActive = false
+            latestOnFinish()
+        }
+    }
+
+    val activeVisual = isDragging || isFocused
 
     val trackHeight by animateDpAsState(
-        targetValue = if (isDragging) 5.dp else 3.dp,
+        targetValue = if (activeVisual) 5.5.dp else 3.dp,
         animationSpec = tween(durationMillis = 120),
         label = "seek_track_height",
     )
     val thumbOuterRadius by animateDpAsState(
-        targetValue = if (isDragging) 7.5.dp else 5.5.dp,
+        targetValue = if (activeVisual) 8.5.dp else 5.5.dp,
         animationSpec = tween(durationMillis = 120),
         label = "seek_thumb_outer",
     )
     val thumbInnerRadius by animateDpAsState(
-        targetValue = if (isDragging) 5.2.dp else 3.8.dp,
+        targetValue = if (activeVisual) 5.5.dp else 3.8.dp,
         animationSpec = tween(durationMillis = 120),
         label = "seek_thumb_inner",
     )
     val glowRadius by animateDpAsState(
-        targetValue = if (isDragging) 13.dp else 8.5.dp,
+        targetValue = if (activeVisual) 14.dp else 8.5.dp,
         animationSpec = tween(durationMillis = 140),
         label = "seek_thumb_glow",
     )
 
+    val focusBorderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.88f)
+
     Box(
         modifier = modifier
-            .height(if (compact) 18.dp else 26.dp)
+            .height(if (compact) 20.dp else 30.dp)
+            .clip(RoundedCornerShape(50))
+            .then(
+                if (isFocused && enabled) {
+                    Modifier
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.5.dp, focusBorderColor, RoundedCornerShape(50))
+                } else {
+                    Modifier
+                }
+            )
+            .focusProperties {
+                if (upFocusRequester != null) {
+                    up = upFocusRequester
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                if (!enabled || !isFocused) return@onPreviewKeyEvent false
+                val keyCode = event.nativeKeyEvent.keyCode
+                when (event.type) {
+                    KeyEventType.KeyDown -> {
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT,
+                            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                                latestOnDpadInteraction()
+                                val base = if (dpadScrubActive) dpadScrubFraction else latestClamped
+                                val repeat = event.nativeKeyEvent.repeatCount
+                                val boost = when {
+                                    repeat >= 10 -> 3.5f
+                                    repeat >= 4 -> 2.0f
+                                    repeat >= 1 -> 1.35f
+                                    else -> 1f
+                                }
+                                val step = (latestStepFraction * boost).coerceIn(0.004f, 0.08f)
+                                val next = (base - step).coerceIn(0f, 1f)
+                                dpadScrubActive = true
+                                dpadScrubFraction = next
+                                dpadScrubTick++
+                                latestOnChange(next)
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_RIGHT,
+                            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                                latestOnDpadInteraction()
+                                val base = if (dpadScrubActive) dpadScrubFraction else latestClamped
+                                val repeat = event.nativeKeyEvent.repeatCount
+                                val boost = when {
+                                    repeat >= 10 -> 3.5f
+                                    repeat >= 4 -> 2.0f
+                                    repeat >= 1 -> 1.35f
+                                    else -> 1f
+                                }
+                                val step = (latestStepFraction * boost).coerceIn(0.004f, 0.08f)
+                                val next = (base + step).coerceIn(0f, 1f)
+                                dpadScrubActive = true
+                                dpadScrubFraction = next
+                                dpadScrubTick++
+                                latestOnChange(next)
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_CENTER,
+                            KeyEvent.KEYCODE_ENTER -> {
+                                latestOnDpadInteraction()
+                                if (dpadScrubActive) {
+                                    dpadScrubActive = false
+                                    latestOnFinish()
+                                }
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_UP,
+                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                if (dpadScrubActive) {
+                                    dpadScrubActive = false
+                                    latestOnFinish()
+                                }
+                                false
+                            }
+                            else -> false
+                        }
+                    }
+                    KeyEventType.KeyUp -> {
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT,
+                            KeyEvent.KEYCODE_DPAD_RIGHT,
+                            KeyEvent.KEYCODE_MEDIA_REWIND,
+                            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> dpadScrubActive
+                            else -> false
+                        }
+                    }
+                    else -> false
+                }
+            }
+            .focusable(enabled = enabled, interactionSource = interactionSource)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                val sidePadPx = 8.dp.toPx()
+                val sidePadPx = 10.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val usableWidth = (size.width - sidePadPx * 2f).coerceAtLeast(1f)
@@ -1010,7 +1159,7 @@ internal fun SlimPlayerSeekBar(
                 .fillMaxWidth()
                 .fillMaxHeight(),
         ) {
-            val sidePadPx = 8.dp.toPx()
+            val sidePadPx = 10.dp.toPx()
             val startX = sidePadPx
             val endX = (size.width - sidePadPx).coerceAtLeast(startX + 1f)
             val centerY = size.height / 2f
@@ -1019,7 +1168,7 @@ internal fun SlimPlayerSeekBar(
 
             // Inactive base track
             drawLine(
-                color = Color.White.copy(alpha = if (enabled) 0.24f else 0.16f),
+                color = Color.White.copy(alpha = if (enabled) 0.26f else 0.16f),
                 start = Offset(startX, centerY),
                 end = Offset(endX, centerY),
                 strokeWidth = strokePx,
@@ -1044,7 +1193,7 @@ internal fun SlimPlayerSeekBar(
             if (enabled) {
                 // Soft luminous halo
                 drawCircle(
-                    color = thumbRingColor.copy(alpha = if (isDragging) 0.34f else 0.22f),
+                    color = thumbRingColor.copy(alpha = if (activeVisual) 0.38f else 0.22f),
                     radius = glowRadius.toPx(),
                     center = Offset(thumbX, centerY),
                 )

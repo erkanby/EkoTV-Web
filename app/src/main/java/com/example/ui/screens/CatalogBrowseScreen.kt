@@ -285,7 +285,17 @@ fun CatalogBrowseScreen(
             when (entry) {
                 is BrowseRawEntry.Cloud -> {
                     if (seenUrls.add(entry.channel.streamUrl)) {
-                        out.add(entry.channel)
+                        out.add(
+                            if (contentType == StreamContentType.LIVE) {
+                                entry.channel.copy(
+                                    contentType = StreamContentType.LIVE.raw,
+                                    positionMs = 0L,
+                                    durationMs = 0L,
+                                )
+                            } else {
+                                entry.channel
+                            }
+                        )
                     }
                 }
                 is BrowseRawEntry.Xtream -> {
@@ -294,6 +304,9 @@ fun CatalogBrowseScreen(
                         val overlay = overlayByUrl[p.streamUrl]
                         out.add(
                             overlay?.copy(
+                                contentType = p.contentType.raw,
+                                positionMs = if (p.contentType == StreamContentType.LIVE) 0L else overlay.positionMs,
+                                durationMs = if (p.contentType == StreamContentType.LIVE) 0L else overlay.durationMs,
                                 categoryId = p.categoryId,
                                 groupName = p.groupName,
                                 playlistId = entry.playlistId,
@@ -333,12 +346,6 @@ fun CatalogBrowseScreen(
         StreamContentType.VOD -> stringResource(R.string.nav_movies)
     }
 
-    if (selectedCategoryKey != null) {
-        BackHandler {
-            selectCategory(null)
-        }
-    }
-
     val hasAnyPlaylists = playlists.isNotEmpty()
     val showEmptyState = !isSyncingAny && totalSectionCount == 0 && playlistsState is UiState.Success && !hasAnyPlaylists
     val showPosterGrid = contentType == StreamContentType.VOD || contentType == StreamContentType.SERIES
@@ -357,6 +364,12 @@ fun CatalogBrowseScreen(
         val posterCols = if (maxWidth >= 1040.dp) 4 else if (isSplitPane) 3 else 2
         val liveCols = if (maxWidth >= 1040.dp) 3 else if (isCompactLandscape && maxWidth >= 780.dp) 3 else 2
         val horizontalPad = if (isCompactLandscape) 10.dp else if (isSplitPane) 20.dp else 16.dp
+
+        if (!isSplitPane && selectedCategoryKey != null) {
+            BackHandler {
+                selectCategory(null)
+            }
+        }
 
         Column(
             modifier = Modifier
@@ -689,6 +702,7 @@ fun CatalogBrowseScreen(
                                 count = totalSectionCount,
                                 highlighted = selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID,
                                 onClick = { selectCategory(BROWSE_ALL_ID) },
+                                onFocused = { selectCategory(BROWSE_ALL_ID) },
                                 compact = isCompactLandscape,
                             )
                         }
@@ -698,6 +712,7 @@ fun CatalogBrowseScreen(
                                 count = cat.count,
                                 highlighted = selectedCategoryKey == key,
                                 onClick = { selectCategory(key) },
+                                onFocused = { selectCategory(key) },
                                 compact = isCompactLandscape,
                             )
                         }
