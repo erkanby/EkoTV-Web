@@ -102,6 +102,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
@@ -117,7 +122,6 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -139,7 +143,9 @@ import com.example.data.UiState
 import com.example.ui.state.PlayerLiveCategory
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.rememberIsTelevision
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val LIVE_TIMESHIFT_WINDOW_MS = 2L * 60L * 60L * 1000L
 
@@ -215,10 +221,29 @@ fun PlayerScreen(
         if (useCatchUpFallbackUrl) it.fallbackUrl else it.primaryUrl
     } ?: channel.streamUrl
 
+    var useAlternateLiveUrl by remember(channel.id, activePlaybackUrl) { mutableStateOf(false) }
+    var reconnectAttempt by remember(channel.id, activePlaybackUrl) { mutableIntStateOf(0) }
+    val reconnectScope = rememberCoroutineScope()
+    val reconnectController = remember {
+        object {
+            var job: Job? = null
+            var isWaitingReconnect: Boolean = false
+            var pausedByLifecycle: Boolean = false
+        }
+    }
+
+    val effectivePlaybackUrl = if (isLiveChannel && activeCatchUp == null && useAlternateLiveUrl) {
+        alternateLiveStreamUrl(activePlaybackUrl) ?: activePlaybackUrl
+    } else {
+        activePlaybackUrl
+    }
+
     val currentChannel by rememberUpdatedState(channel)
     val currentEpgState by rememberUpdatedState(epgState)
     val currentActiveCatchUp by rememberUpdatedState(activeCatchUp)
     val currentActivePlaybackUrl by rememberUpdatedState(activePlaybackUrl)
+    val currentEffectivePlaybackUrl by rememberUpdatedState(effectivePlaybackUrl)
+    val currentUseAlternateLiveUrl by rememberUpdatedState(useAlternateLiveUrl)
     val currentUseCatchUpFallback by rememberUpdatedState(useCatchUpFallbackUrl)
     val currentSaveCallback by rememberUpdatedState(onSaveProgress)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
@@ -427,11 +452,13 @@ fun PlayerScreen(
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                20_000,
-                50_000,
+                15_000,
+                60_000,
                 2_000,
                 4_000,
             )
+            .setBackBuffer(10_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         // Lock live playback speed to 1.0x so ExoPlayer does not warp audio speed at t=2-3s
@@ -441,12 +468,11 @@ fun PlayerScreen(
             .setFallbackMaxPlaybackSpeed(1f)
             .build()
 
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("IPTVSmartersPlayer")
-            .setAllowCrossProtocolRedirects(true)
-            .setTransferListener(bandwidthMeter)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(30_000)
+        val httpFactory = OkHttpStreamDataSourceFactory(
+            transferListener = bandwidthMeter,
+        )
+        val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+            .setLoadErrorHandlingPolicy(ResilientIptvLoadErrorHandlingPolicy(maxRetryCount = 12))
 
         // AUDIO_CONTENT_TYPE_MUSIC + SPATIALIZATION_BEHAVIOR_NEVER bypasses Android TV Dolby MS12
         // cinema post-processing & Spatializer hijacks that mute Bluetooth headphones after 2-3s.
@@ -461,7 +487,7 @@ fun PlayerScreen(
             .setLoadControl(loadControl)
             .setLivePlaybackSpeedControl(liveSpeedControl)
             .setBandwidthMeter(bandwidthMeter)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(!isTv)
             .build()
@@ -659,8 +685,95 @@ fun PlayerScreen(
         }
     }
 
+    fun openFreshStream(targetUrl: String, vodResumeMs: Long = 0L) {
+        val isCatchUp = currentActiveCatchUp != null
+        val isVod = currentChannel.parsedType == StreamContentType.VOD && !isCatchUp
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        exoPlayer.setMediaItem(MediaItem.fromUri(targetUrl))
+        if (isVod && vodResumeMs > 3_000L) {
+            exoPlayer.seekTo(vodResumeMs)
+        } else if (isCatchUp) {
+            exoPlayer.seekTo(0L)
+        }
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    fun cancelPendingReconnect() {
+        reconnectController.job?.cancel()
+        reconnectController.job = null
+        reconnectController.isWaitingReconnect = false
+    }
+
+    fun scheduleStreamReconnect(immediate: Boolean = false) {
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            return
+        }
+        val expectedChannelId = currentChannel.id
+        val expectedBaseUrl = currentActivePlaybackUrl
+        val isLivePure = currentChannel.parsedType == StreamContentType.LIVE && currentActiveCatchUp == null
+
+        cancelPendingReconnect()
+
+        if (isLivePure) {
+            val nextAttempt = if (immediate) 1 else (reconnectAttempt + 1)
+            reconnectAttempt = nextAttempt
+            val delayMs = if (immediate) 250L else computeLiveReconnectDelayMs(nextAttempt)
+
+            // Every 3rd consecutive failure, alternate between .ts and .m3u8 when supported
+            val altUrl = alternateLiveStreamUrl(expectedBaseUrl)
+            val nextUseAlt = if (altUrl != null && nextAttempt >= 3 && nextAttempt % 3 == 0) {
+                !currentUseAlternateLiveUrl
+            } else {
+                currentUseAlternateLiveUrl
+            }
+            useAlternateLiveUrl = nextUseAlt
+            val targetUrl = if (nextUseAlt && altUrl != null) altUrl else expectedBaseUrl
+
+            isBuffering = true
+            if (nextAttempt >= 9) {
+                errorText = "Yayın sunucusuna şu an ulaşılamıyor. Arka planda yeniden bağlanılıyor…"
+            } else {
+                errorText = null
+            }
+
+            reconnectController.isWaitingReconnect = true
+            reconnectController.job = reconnectScope.launch {
+                delay(delayMs)
+                reconnectController.isWaitingReconnect = false
+                if (currentChannel.id == expectedChannelId && currentActivePlaybackUrl == expectedBaseUrl) {
+                    openFreshStream(targetUrl)
+                }
+            }
+        } else {
+            val nextAttempt = reconnectAttempt + 1
+            reconnectAttempt = nextAttempt
+            val delayMs = when (nextAttempt) {
+                1 -> 600L
+                2 -> 1_200L
+                3 -> 2_000L
+                else -> 3_000L
+            }
+            val resumePos = exoPlayer.currentPosition.coerceAtLeast(positionMs).coerceAtLeast(0L)
+            isBuffering = true
+            errorText = null
+            reconnectController.isWaitingReconnect = true
+            reconnectController.job = reconnectScope.launch {
+                delay(delayMs)
+                reconnectController.isWaitingReconnect = false
+                if (currentChannel.id == expectedChannelId && currentActivePlaybackUrl == expectedBaseUrl) {
+                    openFreshStream(expectedBaseUrl, vodResumeMs = resumePos)
+                }
+            }
+        }
+    }
+
     // Prepare media item when channel or active catch-up URL changes
     LaunchedEffect(channel.id, activePlaybackUrl) {
+        cancelPendingReconnect()
+        useAlternateLiveUrl = false
+        reconnectAttempt = 0
         errorText = null
         isBuffering = true
         positionMs = 0L
@@ -687,20 +800,13 @@ fun PlayerScreen(
             speedIndex = 0
             exoPlayer.setPlaybackSpeed(1f)
         }
-        val mediaItem = MediaItem.fromUri(activePlaybackUrl)
-        exoPlayer.setMediaItem(mediaItem)
         resumedOnceForId = channel.id
-        if (channel.parsedType == StreamContentType.VOD && !isCatchUp) {
-            if (autoResume && channel.positionMs > 3_000L) {
-                exoPlayer.seekTo(channel.positionMs)
-            } else {
-                exoPlayer.seekTo(0L)
-            }
-        } else if (isCatchUp) {
-            exoPlayer.seekTo(0L)
+        val initialResumeMs = if (channel.parsedType == StreamContentType.VOD && !isCatchUp && autoResume && channel.positionMs > 3_000L) {
+            channel.positionMs
+        } else {
+            0L
         }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        openFreshStream(activePlaybackUrl, vodResumeMs = initialResumeMs)
     }
 
     LaunchedEffect(statusBannerText) {
@@ -787,13 +893,32 @@ fun PlayerScreen(
         }
     }
 
-    // Poll playback position & live wall clock ONLY when controls are visible; save VOD progress every 20s (never spam Firestore for LIVE)
+    // Poll playback position, live wall clock & run half-open socket stall watchdog for Live TV
     LaunchedEffect(exoPlayer, channel.id, activePlaybackUrl) {
         var tickCount = 0
+        var liveBufferingStallTicks = 0
         while (true) {
             val controlsActive = !latestIsMinimized && (latestShowControls || latestIsDraggingLiveTimeline)
             val cu = currentActiveCatchUp
+            val isLivePure = currentChannel.parsedType == StreamContentType.LIVE && cu == null
             val isSeekable = currentChannel.parsedType == StreamContentType.VOD || cu != null
+
+            // Dead-socket / silent-buffering watchdog for Live TV (recovers stalled TCP streams after 14s)
+            if (isLivePure && exoPlayer.playWhenReady && !reconnectController.isWaitingReconnect) {
+                val pbState = exoPlayer.playbackState
+                if (pbState == Player.STATE_BUFFERING || (pbState == Player.STATE_IDLE && errorText == null)) {
+                    liveBufferingStallTicks++
+                    if (liveBufferingStallTicks >= 28) {
+                        liveBufferingStallTicks = 0
+                        scheduleStreamReconnect(immediate = true)
+                    }
+                } else if (pbState == Player.STATE_READY && exoPlayer.isPlaying) {
+                    liveBufferingStallTicks = 0
+                }
+            } else {
+                liveBufferingStallTicks = 0
+            }
+
             if (controlsActive) {
                 if (!latestIsDraggingLiveTimeline) {
                     liveWindowNowMs = System.currentTimeMillis()
@@ -844,13 +969,16 @@ fun PlayerScreen(
         }
     }
 
-    // ExoPlayer listener + lifecycle & keep-screen-on management
+    // ExoPlayer listener + ConnectivityManager auto-recovery + lifecycle & keep-screen-on management
     DisposableEffect(exoPlayer, lifecycleOwner) {
         var lastAudioRecoveryElapsedMs = 0L
+        val mainHandler = Handler(Looper.getMainLooper())
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
+                isBuffering = playbackState == Player.STATE_BUFFERING || reconnectController.isWaitingReconnect
                 if (playbackState == Player.STATE_READY) {
+                    cancelPendingReconnect()
+                    reconnectAttempt = 0
                     errorText = null
                     refreshTracksList(exoPlayer.currentTracks)
                     refreshVideoQuality(exoPlayer.currentTracks)
@@ -885,10 +1013,15 @@ fun PlayerScreen(
                         }
                     }
                     triggerSave()
-                } else if (playbackState == Player.STATE_ENDED && endedHandledForUrl != currentActivePlaybackUrl) {
-                    endedHandledForUrl = currentActivePlaybackUrl
-                    triggerSave()
-                    currentOnPlaybackEnded()
+                } else if (playbackState == Player.STATE_ENDED) {
+                    // Live TV streams never naturally end — EOF means the IPTV server reset the socket.
+                    if (currentChannel.parsedType == StreamContentType.LIVE && currentActiveCatchUp == null) {
+                        scheduleStreamReconnect(immediate = true)
+                    } else if (endedHandledForUrl != currentActivePlaybackUrl) {
+                        endedHandledForUrl = currentActivePlaybackUrl
+                        triggerSave()
+                        currentOnPlaybackEnded()
+                    }
                 }
             }
 
@@ -910,7 +1043,10 @@ fun PlayerScreen(
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (!playing && exoPlayer.playbackState == Player.STATE_READY) {
+                if (playing) {
+                    reconnectAttempt = 0
+                    errorText = null
+                } else if (exoPlayer.playbackState == Player.STATE_READY) {
                     triggerSave()
                 }
             }
@@ -922,19 +1058,39 @@ fun PlayerScreen(
                     useCatchUpFallbackUrl = true
                     return
                 }
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                    return
+                }
                 if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastAudioRecoveryElapsedMs > 8_000L) {
                         lastAudioRecoveryElapsedMs = now
                         val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                        exoPlayer.prepare()
-                        if (currentChannel.parsedType == StreamContentType.VOD && resumePos > 0L) {
-                            exoPlayer.seekTo(resumePos)
-                        }
-                        exoPlayer.playWhenReady = true
+                        openFreshStream(currentEffectivePlaybackUrl, vodResumeMs = resumePos)
                         return
                     }
                 }
+
+                // Live TV: NEVER permanently give up — seamlessly reconnect until the server recovers
+                if (currentChannel.parsedType == StreamContentType.LIVE && cu == null) {
+                    scheduleStreamReconnect(immediate = false)
+                    return
+                }
+
+                // VOD / Catch-up: auto-retry transient network drops up to 4 times while preserving position
+                val isTransientVodError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+                if (isTransientVodError && reconnectAttempt < 4) {
+                    scheduleStreamReconnect(immediate = false)
+                    return
+                }
+
                 isBuffering = false
                 showControls = false
                 errorText = if (cu != null) {
@@ -954,11 +1110,51 @@ fun PlayerScreen(
         }
         exoPlayer.addListener(listener)
 
+        // Instant auto-recovery when Wi-Fi / Ethernet returns after a momentary drop
+        val connectivityManager = runCatching {
+            context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        }.getOrNull()
+        val networkCallback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                mainHandler.post {
+                    val isLivePure = currentChannel.parsedType == StreamContentType.LIVE && currentActiveCatchUp == null
+                    if (isLivePure && (reconnectAttempt > 0 || errorText != null || reconnectController.isWaitingReconnect)) {
+                        reconnectAttempt = 0
+                        errorText = null
+                        scheduleStreamReconnect(immediate = true)
+                    }
+                }
+            }
+        }
+        val networkCallbackRegistered = if (connectivityManager != null) {
+            runCatching {
+                val request = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                connectivityManager.registerNetworkCallback(request, networkCallback)
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    cancelPendingReconnect()
+                    reconnectController.pausedByLifecycle = true
                     triggerSave()
                     exoPlayer.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (reconnectController.pausedByLifecycle) {
+                        reconnectController.pausedByLifecycle = false
+                        if (currentChannel.parsedType == StreamContentType.LIVE && currentActiveCatchUp == null) {
+                            openFreshStream(currentEffectivePlaybackUrl)
+                        } else if (exoPlayer.playbackState == Player.STATE_READY) {
+                            exoPlayer.play()
+                        }
+                    }
                 }
                 else -> Unit
             }
@@ -969,6 +1165,10 @@ fun PlayerScreen(
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         onDispose {
+            cancelPendingReconnect()
+            if (networkCallbackRegistered) {
+                runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+            }
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -984,6 +1184,7 @@ fun PlayerScreen(
     }
 
     val exitPlayer: () -> Unit = {
+        cancelPendingReconnect()
         triggerSave()
         onClose()
     }
@@ -1578,10 +1779,17 @@ fun PlayerScreen(
                             }
                         },
                         onRetry = {
+                            cancelPendingReconnect()
+                            reconnectAttempt = 0
+                            useAlternateLiveUrl = false
                             errorText = null
                             isBuffering = true
-                            exoPlayer.prepare()
-                            exoPlayer.playWhenReady = true
+                            val resumePos = if (currentChannel.parsedType == StreamContentType.VOD && currentActiveCatchUp == null) {
+                                positionMs
+                            } else {
+                                0L
+                            }
+                            openFreshStream(currentActivePlaybackUrl, vodResumeMs = resumePos)
                         },
                         modifier = Modifier.align(Alignment.Center),
                     )
