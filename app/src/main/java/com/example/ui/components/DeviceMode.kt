@@ -25,6 +25,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -48,6 +49,12 @@ import kotlinx.coroutines.launch
  * action dialog when the user long-presses any channel or poster card.
  */
 val LocalFavoriteMenuRequester = staticCompositionLocalOf<((ChannelItem) -> Unit)?> { null }
+
+/**
+ * Root-level CompositionLocal holding the FocusRequester of the currently active left
+ * NavigationRail tab so pressing D-pad Left from category lists reliably returns to the main menu.
+ */
+val LocalNavigationRailFocusRequester = staticCompositionLocalOf<FocusRequester?> { null }
 
 object DeviceFormFactor {
     fun isTelevision(context: Context): Boolean {
@@ -194,7 +201,7 @@ fun Modifier.tvFocusHighlight(
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     val strokeColor = focusColor ?: Color(0xFFF3F6FC)
-    val effectiveScale = if (focusedScale > 1.0f) focusedScale else 1.018f
+    val effectiveScale = focusedScale.coerceAtLeast(1.0f)
     val focusProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
         animationSpec = tween(durationMillis = 105, easing = FastOutSlowInEasing),
@@ -209,12 +216,14 @@ fun Modifier.tvFocusHighlight(
             }
         }
         .graphicsLayer {
-            val scale = 1f + (effectiveScale - 1f) * focusProgress
-            scaleX = scale
-            scaleY = scale
-            shadowElevation = if (focusProgress > 0.01f) 10.dp.toPx() * focusProgress else 0f
-            this.shape = shape
-            clip = false
+            if (effectiveScale > 1.0f) {
+                val scale = 1f + (effectiveScale - 1f) * focusProgress
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = if (focusProgress > 0.01f) 10.dp.toPx() * focusProgress else 0f
+                this.shape = shape
+                clip = false
+            }
         }
         .drawWithContent {
             drawContent()

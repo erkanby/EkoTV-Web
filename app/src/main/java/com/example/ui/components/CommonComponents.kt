@@ -989,10 +989,9 @@ fun CategoryRowCard(
                 }
             }
             .graphicsLayer {
-                val scale = 1f + 0.016f * focusProgress
+                val scale = 1f + 0.015f * focusProgress
                 scaleX = scale
                 scaleY = scale
-                translationX = 3.dp.toPx() * focusProgress
                 shadowElevation = if (focusProgress > 0.01f) 8.dp.toPx() * focusProgress else 0f
                 this.shape = shape
                 clip = false

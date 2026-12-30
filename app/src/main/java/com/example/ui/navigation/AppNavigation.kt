@@ -103,6 +103,7 @@ import com.example.data.StreamContentType
 import com.example.data.XtreamCatalogCache
 import com.example.ui.components.ItemFavoriteActionDialog
 import com.example.ui.components.LocalFavoriteMenuRequester
+import com.example.ui.components.LocalNavigationRailFocusRequester
 import com.example.ui.components.rememberIsTelevision
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AddPlaylistBottomSheet
@@ -302,8 +303,12 @@ private fun AuthenticatedAppShell(
         showExitConfirmDialog = true
     }
 
+    val railFocusRequesters = remember { AppTab.entries.associateWith { FocusRequester() } }
+    val activeRailFocusRequester = railFocusRequesters[currentTab]
+
     CompositionLocalProvider(
-        LocalFavoriteMenuRequester provides { target -> pendingFavoriteMenuItem = target }
+        LocalFavoriteMenuRequester provides { target -> pendingFavoriteMenuItem = target },
+        LocalNavigationRailFocusRequester provides activeRailFocusRequester,
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -419,6 +424,8 @@ private fun AuthenticatedAppShell(
                                 currentTab = currentTab,
                                 showProfile = showProfile,
                                 showPlaylists = showPlaylists,
+                                railFocusRequesters = railFocusRequesters,
+                                isOverlayOpen = isOverlayOpen,
                                 onSelectTab = { tab ->
                                     showProfile = false
                                     showPlaylists = false
@@ -442,6 +449,7 @@ private fun AuthenticatedAppShell(
                                 ) {
                                     AppTab.entries.forEach { tab ->
                                         val selected = !showProfile && !showPlaylists && currentTab == tab
+                                        val tabRequester = railFocusRequesters.getValue(tab)
                                         NavigationRailItem(
                                             selected = selected,
                                             onClick = {
@@ -470,8 +478,12 @@ private fun AuthenticatedAppShell(
                                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                             ),
                                             modifier = Modifier
+                                                .focusRequester(tabRequester)
                                                 .focusProperties { canFocus = !isOverlayOpen }
-                                                .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                                                .tvFocusHighlight(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    focusedScale = 1.0f,
+                                                )
                                                 .testTag("rail_${tab.route}"),
                                         )
                                     }
@@ -910,6 +922,8 @@ private fun CompactPhoneNavigationRail(
     currentTab: AppTab,
     showProfile: Boolean,
     showPlaylists: Boolean,
+    railFocusRequesters: Map<AppTab, FocusRequester>,
+    isOverlayOpen: Boolean,
     onSelectTab: (AppTab) -> Unit,
 ) {
     Surface(
@@ -934,11 +948,14 @@ private fun CompactPhoneNavigationRail(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 }
+                val tabRequester = railFocusRequesters[tab]
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .then(if (tabRequester != null) Modifier.focusRequester(tabRequester) else Modifier)
+                        .focusProperties { canFocus = !isOverlayOpen }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(bounded = true),

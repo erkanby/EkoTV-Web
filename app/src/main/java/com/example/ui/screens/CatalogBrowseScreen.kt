@@ -93,6 +93,7 @@ import com.example.data.XtreamCategory
 import com.example.ui.components.CategoryRowCard
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.LiveChannelGridCard
+import com.example.ui.components.LocalNavigationRailFocusRequester
 import com.example.ui.components.PosterMediaCard
 import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.components.TopPlaylistsButton
@@ -873,6 +874,7 @@ fun CatalogBrowseScreen(
                         .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 16.dp),
                 ) {
+                    val navRailFocusRequester = LocalNavigationRailFocusRequester.current
                     // LEFT PANE: Sleek vertical single-column category list with soft top/bottom edge fades
                     Box(
                         modifier = Modifier
@@ -912,7 +914,22 @@ fun CatalogBrowseScreen(
                                     ),
                                     cardFocusModifier = Modifier
                                         .focusRequester(rowRequester)
-                                        .focusProperties { canFocus = !isOverlayOpen },
+                                        .focusProperties {
+                                            canFocus = !isOverlayOpen
+                                            if (navRailFocusRequester != null) {
+                                                left = navRailFocusRequester
+                                            }
+                                        }
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type == KeyEventType.KeyDown &&
+                                                event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                                                navRailFocusRequester != null
+                                            ) {
+                                                runCatching { navRailFocusRequester.requestFocus() }.isSuccess
+                                            } else {
+                                                false
+                                            }
+                                        },
                                 )
                             }
                             items(sectionCategories, key = { (key, _) -> "scat_$key" }) { (key, cat) ->
@@ -940,7 +957,22 @@ fun CatalogBrowseScreen(
                                     ),
                                     cardFocusModifier = Modifier
                                         .focusRequester(rowRequester)
-                                        .focusProperties { canFocus = !isOverlayOpen },
+                                        .focusProperties {
+                                            canFocus = !isOverlayOpen
+                                            if (navRailFocusRequester != null) {
+                                                left = navRailFocusRequester
+                                            }
+                                        }
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type == KeyEventType.KeyDown &&
+                                                event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                                                navRailFocusRequester != null
+                                            ) {
+                                                runCatching { navRailFocusRequester.requestFocus() }.isSuccess
+                                            } else {
+                                                false
+                                            }
+                                        },
                                 )
                             }
                         }
@@ -1054,15 +1086,24 @@ fun CatalogBrowseScreen(
                                             itemFocusRequesters[item.id] = itemRequester
                                             onDispose { itemFocusRequesters.remove(item.id, itemRequester) }
                                         }
+                                        val resolveVisibleCategoryRequester = {
+                                            val visibleKeys = splitCategoryListState.layoutInfo.visibleItemsInfo.map { it.key }
+                                            val activeReq = categoryFocusRequesters[selectedCatRowKey]
+                                            if (activeReq != null && visibleKeys.any { it == selectedCatRowKey }) {
+                                                activeReq
+                                            } else {
+                                                visibleKeys.firstNotNullOfOrNull { k ->
+                                                    categoryFocusRequesters[k as? String]
+                                                }
+                                            }
+                                        }
                                         val cardFocusMod = Modifier
                                             .focusRequester(itemRequester)
                                             .focusProperties {
                                                 canFocus = !isOverlayOpen
                                                 if (colIndex == 0) {
-                                                    val catReq = categoryFocusRequesters[selectedCatRowKey]
-                                                    if (catReq != null &&
-                                                        splitCategoryListState.layoutInfo.visibleItemsInfo.any { it.key == selectedCatRowKey }
-                                                    ) {
+                                                    val catReq = resolveVisibleCategoryRequester()
+                                                    if (catReq != null) {
                                                         left = catReq
                                                     }
                                                 }
@@ -1072,12 +1113,8 @@ fun CatalogBrowseScreen(
                                                     event.type == KeyEventType.KeyDown &&
                                                     event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
                                                 ) {
-                                                    val catReq = categoryFocusRequesters[selectedCatRowKey]
-                                                    val catVisible = catReq != null &&
-                                                        splitCategoryListState.layoutInfo.visibleItemsInfo.any {
-                                                            it.key == selectedCatRowKey
-                                                        }
-                                                    if (catVisible && catReq != null) {
+                                                    val catReq = resolveVisibleCategoryRequester()
+                                                    if (catReq != null) {
                                                         runCatching { catReq.requestFocus() }.isSuccess
                                                     } else {
                                                         false
