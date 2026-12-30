@@ -3,14 +3,25 @@ package com.example.ui.components
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import android.view.KeyEvent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -19,8 +30,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import com.example.data.ChannelItem
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Root-level CompositionLocal that opens the TV & Touch "Favorilere Ekle / Favorilerden Çıkar"
+ * action dialog when the user long-presses any channel or poster card.
+ */
+val LocalFavoriteMenuRequester = staticCompositionLocalOf<((ChannelItem) -> Unit)?> { null }
 
 object DeviceFormFactor {
     fun isTelevision(context: Context): Boolean {
@@ -36,17 +63,143 @@ fun rememberIsTelevision(): Boolean {
 }
 
 /**
- * Clean, understated soft-white TV focus outline.
+ * Reliable click + long-press modifier for BOTH touch screens AND Android TV remotes.
+ * Compose's built-in `combinedClickable` does not reliably fire `onLongClick` for hardware
+ * `KEYCODE_DPAD_CENTER` / `KEYCODE_ENTER` holds on TV remotes; this modifier handles select-key
+ * holds (>= 430ms) and `KEYCODE_MENU` directly via `onPreviewKeyEvent` while swallowing repeats
+ * and the trailing `KeyUp` so long-press menus open cleanly and never auto-dismiss.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.tvAwareClickable(
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+): Modifier = composed {
+    if (onLongClick == null) {
+        return@composed this.clickable(onClick = onClick)
+    }
+
+    val latestOnClick by rememberUpdatedState(onClick)
+    val latestOnLongClick by rememberUpdatedState(onLongClick)
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    val stateHolder = remember {
+        object {
+            var keyDownActive: Boolean = false
+            var longPressTriggered: Boolean = false
+            var longPressJob: Job? = null
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stateHolder.longPressJob?.cancel()
+            stateHolder.longPressJob = null
+            stateHolder.keyDownActive = false
+            stateHolder.longPressTriggered = false
+        }
+    }
+
+    this
+        .onFocusChanged { state ->
+            if (!state.isFocused && !state.hasFocus) {
+                stateHolder.longPressJob?.cancel()
+                stateHolder.longPressJob = null
+                stateHolder.keyDownActive = false
+                stateHolder.longPressTriggered = false
+            }
+        }
+        .onPreviewKeyEvent { event ->
+            val keyCode = event.nativeKeyEvent.keyCode
+            val isSelectKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                keyCode == KeyEvent.KEYCODE_BUTTON_A
+            val isMenuKey = keyCode == KeyEvent.KEYCODE_MENU ||
+                keyCode == KeyEvent.KEYCODE_BOOKMARK
+
+            if (isMenuKey && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                stateHolder.longPressJob?.cancel()
+                stateHolder.longPressJob = null
+                stateHolder.keyDownActive = false
+                stateHolder.longPressTriggered = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestOnLongClick()
+                return@onPreviewKeyEvent true
+            }
+
+            if (!isSelectKey) return@onPreviewKeyEvent false
+
+            when (event.type) {
+                KeyEventType.KeyDown -> {
+                    if (!stateHolder.keyDownActive && event.nativeKeyEvent.repeatCount == 0) {
+                        stateHolder.keyDownActive = true
+                        stateHolder.longPressTriggered = false
+                        stateHolder.longPressJob?.cancel()
+                        stateHolder.longPressJob = scope.launch {
+                            delay(430L)
+                            if (stateHolder.keyDownActive && !stateHolder.longPressTriggered) {
+                                stateHolder.longPressTriggered = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                latestOnLongClick()
+                            }
+                        }
+                    } else if (stateHolder.keyDownActive && !stateHolder.longPressTriggered && event.nativeKeyEvent.repeatCount >= 6) {
+                        stateHolder.longPressJob?.cancel()
+                        stateHolder.longPressJob = null
+                        stateHolder.longPressTriggered = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        latestOnLongClick()
+                    }
+                    true
+                }
+
+                KeyEventType.KeyUp -> {
+                    stateHolder.longPressJob?.cancel()
+                    stateHolder.longPressJob = null
+                    if (stateHolder.keyDownActive) {
+                        val wasLong = stateHolder.longPressTriggered
+                        stateHolder.keyDownActive = false
+                        stateHolder.longPressTriggered = false
+                        if (!wasLong) {
+                            latestOnClick()
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+
+                else -> false
+            }
+        }
+        .combinedClickable(
+            onClick = { latestOnClick() },
+            onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestOnLongClick()
+            },
+        )
+}
+
+/**
+ * Refined, GPU-only TV focus highlight with subtle 3D scale lift and soft rim halo.
  * Keeps the modifier chain 100% structurally invariant across focus changes so Compose never
  * detaches/recreates the FocusTargetNode or triggers bounce scrolls during D-pad navigation.
  */
 fun Modifier.tvFocusHighlight(
     shape: Shape = RoundedCornerShape(18.dp),
-    @Suppress("UNUSED_PARAMETER") focusedScale: Float = 1.0f,
+    focusedScale: Float = 1.022f,
     focusColor: Color? = null,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     val strokeColor = focusColor ?: Color(0xFFF3F6FC)
+    val effectiveScale = if (focusedScale > 1.0f) focusedScale else 1.018f
+    val focusProgress by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0f,
+        animationSpec = tween(durationMillis = 105, easing = FastOutSlowInEasing),
+        label = "tv_focus_progress",
+    )
 
     this
         .onFocusChanged { state ->
@@ -55,17 +208,61 @@ fun Modifier.tvFocusHighlight(
                 isFocused = next
             }
         }
+        .graphicsLayer {
+            val scale = 1f + (effectiveScale - 1f) * focusProgress
+            scaleX = scale
+            scaleY = scale
+            shadowElevation = if (focusProgress > 0.01f) 10.dp.toPx() * focusProgress else 0f
+            this.shape = shape
+            clip = false
+        }
         .drawWithContent {
             drawContent()
-            if (isFocused) {
+            if (focusProgress > 0.01f) {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 drawOutline(
                     outline = outline,
-                    color = strokeColor,
-                    style = Stroke(width = 2.dp.toPx()),
+                    color = strokeColor.copy(alpha = 0.22f * focusProgress),
+                    style = Stroke(width = 4.dp.toPx()),
+                )
+                drawOutline(
+                    outline = outline,
+                    color = strokeColor.copy(alpha = 0.94f * focusProgress),
+                    style = Stroke(width = 1.8.dp.toPx()),
                 )
             }
         }
+}
+
+/**
+ * Lightweight, zero-recomposition vertical scroll edge depth effect for category and content lists.
+ * Reads `listState.layoutInfo` strictly inside the GPU `graphicsLayer` render phase so rapid
+ * D-pad up/down scrolling remains 60fps smooth with a subtle dimensional glide near viewport edges.
+ */
+fun Modifier.verticalViewportEdgeEffect(
+    listState: LazyListState,
+    itemKey: Any,
+): Modifier = this.graphicsLayer {
+    val layoutInfo = listState.layoutInfo
+    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+    if (itemInfo != null) {
+        val viewportStart = layoutInfo.viewportStartOffset.toFloat()
+        val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
+        val viewportHeight = (viewportEnd - viewportStart).coerceAtLeast(1f)
+        val edgeZone = (viewportHeight * 0.16f).coerceIn(46f, 140f)
+        val itemCenter = itemInfo.offset + itemInfo.size * 0.5f
+        val distFromTop = (itemCenter - viewportStart).coerceAtLeast(0f)
+        val distFromBottom = (viewportEnd - itemCenter).coerceAtLeast(0f)
+        val minEdgeDist = minOf(distFromTop, distFromBottom)
+        val t = (minEdgeDist / edgeZone).coerceIn(0f, 1f)
+        val eased = t * (2f - t)
+        val scale = 0.965f + 0.035f * eased
+        scaleX = scale
+        scaleY = scale
+        alpha = 0.70f + 0.30f * eased
+        val edgeSign = if (distFromTop < distFromBottom) 1f else -1f
+        translationY = edgeSign * (1f - eased) * 5.5f
+    }
 }
 
 /**

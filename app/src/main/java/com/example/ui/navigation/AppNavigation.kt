@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,9 +97,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
 import com.example.auth.findActivity
 import com.example.auth.signOut
+import com.example.data.ChannelItem
 import com.example.data.IptvRepository
 import com.example.data.StreamContentType
 import com.example.data.XtreamCatalogCache
+import com.example.ui.components.ItemFavoriteActionDialog
+import com.example.ui.components.LocalFavoriteMenuRequester
 import com.example.ui.components.rememberIsTelevision
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AddPlaylistBottomSheet
@@ -212,6 +216,7 @@ private fun AuthenticatedAppShell(
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var pendingFavoriteMenuItem by remember { mutableStateOf<ChannelItem?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.toastMessage.collect { msg ->
@@ -247,7 +252,10 @@ private fun AuthenticatedAppShell(
     var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean) -> Unit)?>(null) }
     val isOnLiveTab = !showProfile && !showPlaylists && currentTab == AppTab.LIVE
     val isPlayerFullscreen = playerChannel != null && !isPlayerMinimized
-    val isOverlayOpen = isPlayerFullscreen || selectedDetailItem != null || showExitConfirmDialog
+    val isOverlayOpen = isPlayerFullscreen ||
+        selectedDetailItem != null ||
+        showExitConfirmDialog ||
+        pendingFavoriteMenuItem != null
     val isShowingInlineMiniPlayer = playerChannel != null &&
         playerChannel.parsedType == StreamContentType.LIVE &&
         isPlayerMinimized &&
@@ -284,11 +292,19 @@ private fun AuthenticatedAppShell(
 
     // Confirm before exiting the app when pressing Back at the root screen
     BackHandler(
-        enabled = !showProfile && !showPlaylists && !showAddSheet && selectedDetailItem == null && !isPlayerFullscreen,
+        enabled = !showProfile &&
+            !showPlaylists &&
+            !showAddSheet &&
+            selectedDetailItem == null &&
+            pendingFavoriteMenuItem == null &&
+            !isPlayerFullscreen,
     ) {
         showExitConfirmDialog = true
     }
 
+    CompositionLocalProvider(
+        LocalFavoriteMenuRequester provides { target -> pendingFavoriteMenuItem = target }
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactLandscape = !isTv && maxWidth >= 560.dp && maxHeight < 500.dp
@@ -790,6 +806,26 @@ private fun AuthenticatedAppShell(
             },
         )
     }
+
+    val favMenuTarget = pendingFavoriteMenuItem
+    if (favMenuTarget != null) {
+        val cloudChannels = (channelsState as? com.example.data.UiState.Success)?.data.orEmpty()
+        val liveRecord = cloudChannels.firstOrNull {
+            it.id == favMenuTarget.id ||
+                (favMenuTarget.streamUrl.isNotBlank() && it.streamUrl == favMenuTarget.streamUrl)
+        }
+        val effectiveFavorite = liveRecord?.favorite ?: favMenuTarget.favorite
+        ItemFavoriteActionDialog(
+            channel = favMenuTarget,
+            isFavorite = effectiveFavorite,
+            onToggleFavorite = {
+                pendingFavoriteMenuItem = null
+                viewModel.toggleFavorite(liveRecord ?: favMenuTarget)
+            },
+            onDismiss = { pendingFavoriteMenuItem = null },
+        )
+    }
+    } // end CompositionLocalProvider(LocalFavoriteMenuRequester)
 }
 
 @Composable

@@ -780,10 +780,15 @@ class IptvRepository(
             } else {
                 0L
             }
-            val safePosition = if (resolvedType == StreamContentType.VOD) {
+            val rawPosition = if (resolvedType == StreamContentType.VOD) {
                 positionMs.coerceIn(0L, MAX_DURATION_MS)
             } else {
                 0L
+            }
+            val safePosition = if (isVodWatched(resolvedType, rawPosition, safeDuration)) {
+                safeDuration
+            } else {
+                rawPosition
             }
             val safeDevice = deviceName.trim().ifBlank { "Android Cihaz" }.take(100)
             val safeTitle = channel.title.trim().ifBlank { "Yayın" }.take(160)

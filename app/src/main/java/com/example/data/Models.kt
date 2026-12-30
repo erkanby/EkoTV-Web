@@ -89,15 +89,36 @@ data class ChannelItem(
             return score > 0.0
         }
 
+    val isWatched: Boolean
+        get() = isVodWatched(parsedType, positionMs, durationMs)
+
     val progressFraction: Float
-        get() = if (parsedType == StreamContentType.VOD && durationMs > 0L && positionMs > 0L) {
-            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
+        get() = when {
+            isWatched -> 1f
+            parsedType == StreamContentType.VOD && durationMs > 0L && positionMs > 0L ->
+                (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
         }
 
     val hasResumableProgress: Boolean
-        get() = parsedType == StreamContentType.VOD && positionMs > 3_000L
+        get() = parsedType == StreamContentType.VOD && positionMs > 3_000L && !isWatched
+}
+
+const val WATCHED_REMAINING_THRESHOLD_MS: Long = 120_000L
+
+fun isVodWatched(
+    type: StreamContentType,
+    positionMs: Long,
+    durationMs: Long,
+): Boolean {
+    if (type != StreamContentType.VOD || durationMs <= 0L || positionMs <= 0L) return false
+    val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+    if (remainingMs > WATCHED_REMAINING_THRESHOLD_MS) return false
+    return if (durationMs > WATCHED_REMAINING_THRESHOLD_MS) {
+        positionMs >= 30_000L
+    } else {
+        positionMs >= (durationMs / 2L)
+    }
 }
 
 @Keep
@@ -129,11 +150,15 @@ data class PlaybackSyncState(
             return score > 0.0
         }
 
+    val isWatched: Boolean
+        get() = isVodWatched(parsedType, positionMs, durationMs)
+
     val progressFraction: Float
-        get() = if (parsedType == StreamContentType.VOD && durationMs > 0L && positionMs > 0L) {
-            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
+        get() = when {
+            isWatched -> 1f
+            parsedType == StreamContentType.VOD && durationMs > 0L && positionMs > 0L ->
+                (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
         }
 
     fun toChannelItem(): ChannelItem = ChannelItem(

@@ -186,4 +186,9 @@
     <string name="channel_drawer_categories_title">Canlı Kategoriler</string>
     <string name="channel_drawer_back_to_categories">Kategoriler</string>
     <string name="channel_drawer_button_label">Kanallar</string>
+    <string name="watched_badge">İzlendi</string>
+    <string name="rewatch_button">Tekrar İzle</string>
+    <string name="next_episode_button">Sonraki Bölüm</string>
+    <string name="add_to_favorites">Favorilere Ekle</string>
+    <string name="remove_from_favorites">Favorilerden Çıkar</string>
 </resources>

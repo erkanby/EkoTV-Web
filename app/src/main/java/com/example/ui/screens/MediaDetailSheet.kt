@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -68,7 +69,10 @@ import com.example.ui.components.FormatUtils
 import com.example.ui.components.ImdbRatingBadge
 import com.example.ui.components.PosterThumbnail
 import com.example.ui.components.StreamTypeBadge
+import com.example.ui.components.WatchedBadge
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.theme.SignalTealHighlight
+import com.example.ui.theme.SignalTealSoft
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,7 +114,23 @@ fun MediaDetailSheet(
                 .thenBy { it.second.lastPlayedAt?.nanoseconds ?: 0 }
                 .thenBy { it.second.updatedAt?.seconds ?: 0L }
         )
-        latestWatched ?: (allEpisodes.first() to null)
+        if (latestWatched != null && latestWatched.second.isWatched) {
+            val latestIdx = allEpisodes.indexOfFirst { it.id == latestWatched.first.id }
+            val nextEpisode = if (latestIdx >= 0 && latestIdx + 1 < allEpisodes.size) {
+                allEpisodes[latestIdx + 1]
+            } else {
+                null
+            }
+            if (nextEpisode != null) {
+                Triple(nextEpisode, watchedByUrl[nextEpisode.streamUrl], true)
+            } else {
+                Triple(latestWatched.first, latestWatched.second, false)
+            }
+        } else if (latestWatched != null) {
+            Triple(latestWatched.first, latestWatched.second, false)
+        } else {
+            Triple(allEpisodes.first(), null, false)
+        }
     }
 
     LaunchedEffect(item.id, isSeries, seriesResumeTarget?.first?.id) {
@@ -222,6 +242,9 @@ fun MediaDetailSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         StreamTypeBadge(type = item.parsedType)
+                        if (!isSeries && item.isWatched) {
+                            WatchedBadge(compact = true)
+                        }
                         if (displayRating.isNotBlank()) {
                             ImdbRatingBadge(rating = displayRating)
                         }
@@ -252,7 +275,7 @@ fun MediaDetailSheet(
                                     "${FormatUtils.formatDuration(item.positionMs)} noktasında"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = SignalTealSoft,
                             )
                             if (item.progressFraction > 0f) {
                                 LinearProgressIndicator(
@@ -261,7 +284,7 @@ fun MediaDetailSheet(
                                         .fillMaxWidth()
                                         .height(4.dp)
                                         .clip(RoundedCornerShape(50)),
-                                    color = MaterialTheme.colorScheme.secondary,
+                                    color = SignalTealHighlight,
                                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     strokeCap = StrokeCap.Round,
                                 )
@@ -282,7 +305,7 @@ fun MediaDetailSheet(
             if (!isSeries) {
                 // VOD Action Buttons — auto-focused so pressing OK resumes/plays immediately
                 Button(
-                    onClick = { onPlayVod(item, false) },
+                    onClick = { onPlayVod(item, item.isWatched) },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -295,13 +318,17 @@ fun MediaDetailSheet(
                         .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
                         .testTag("detail_play_button"),
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Icon(
+                        imageVector = if (item.isWatched) Icons.Rounded.RestartAlt else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (item.hasResumableProgress) {
-                            "${stringResource(R.string.resume_button)} (${FormatUtils.formatDuration(item.positionMs)})"
-                        } else {
-                            stringResource(R.string.watch_now)
+                        text = when {
+                            item.isWatched -> stringResource(R.string.rewatch_button)
+                            item.hasResumableProgress -> "${stringResource(R.string.resume_button)} (${FormatUtils.formatDuration(item.positionMs)})"
+                            else -> stringResource(R.string.watch_now)
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
@@ -381,18 +408,20 @@ fun MediaDetailSheet(
                         } else {
                             val resumeEp = seriesResumeTarget?.first
                             val resumeProgress = seriesResumeTarget?.second
+                            val isNextAfterWatched = seriesResumeTarget?.third == true
                             val initialSeason = resumeEp?.seasonNumber?.takeIf { it in seasonKeys } ?: seasonKeys.first()
                             var selectedSeason by remember(seasonKeys, initialSeason) { mutableIntStateOf(initialSeason) }
                             val episodes = seriesDetailState.data.seasons[selectedSeason].orEmpty()
 
                             if (resumeEp != null) {
                                 val hasProgress = resumeProgress != null && resumeProgress.hasResumableProgress
-                                val label = if (hasProgress) {
-                                    "${stringResource(R.string.resume_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber} (${FormatUtils.formatDuration(resumeProgress!!.positionMs)})"
-                                } else if (resumeProgress != null) {
-                                    "${stringResource(R.string.resume_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
-                                } else {
-                                    "${stringResource(R.string.watch_now)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
+                                val isWatchedEp = resumeProgress != null && resumeProgress.isWatched
+                                val label = when {
+                                    hasProgress -> "${stringResource(R.string.resume_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber} (${FormatUtils.formatDuration(resumeProgress!!.positionMs)})"
+                                    isNextAfterWatched -> "${stringResource(R.string.next_episode_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
+                                    isWatchedEp -> "${stringResource(R.string.rewatch_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
+                                    resumeProgress != null -> "${stringResource(R.string.resume_button)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
+                                    else -> "${stringResource(R.string.watch_now)} • S${resumeEp.seasonNumber}B${resumeEp.episodeNumber}"
                                 }
                                 Button(
                                     onClick = { onPlayEpisode(item, resumeEp) },
@@ -408,7 +437,11 @@ fun MediaDetailSheet(
                                         .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
                                         .testTag("detail_series_continue_button"),
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                                    Icon(
+                                        imageVector = if (isWatchedEp) Icons.Rounded.RestartAlt else Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp),
+                                    )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = label,
@@ -441,6 +474,7 @@ fun MediaDetailSheet(
                                     EpisodeRowCard(
                                         episode = ep,
                                         fallbackPoster = displayPoster,
+                                        watchedProgress = watchedByUrl[ep.streamUrl],
                                         onClick = { onPlayEpisode(item, ep) },
                                     )
                                 }
@@ -467,8 +501,13 @@ fun MediaDetailSheet(
 private fun EpisodeRowCard(
     episode: SeriesEpisode,
     fallbackPoster: String,
+    watchedProgress: ChannelItem?,
     onClick: () -> Unit,
 ) {
+    val isWatched = watchedProgress?.isWatched == true
+    val hasPartial = watchedProgress?.hasResumableProgress == true
+    val progressFrac = watchedProgress?.progressFraction ?: 0f
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -478,62 +517,88 @@ private fun EpisodeRowCard(
             .testTag("episode_card_${episode.id}"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            1.dp,
+            if (isWatched) SignalTealHighlight.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PosterThumbnail(
-                title = "B${episode.episodeNumber}",
-                posterUrl = episode.coverUrl.ifBlank { fallbackPoster },
-                cornerRadius = 10.dp,
-                modifier = Modifier
-                    .width(72.dp)
-                    .height(50.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "S${episode.seasonNumber}B${episode.episodeNumber} • ${episode.title}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PosterThumbnail(
+                    title = "B${episode.episodeNumber}",
+                    posterUrl = episode.coverUrl.ifBlank { fallbackPoster },
+                    cornerRadius = 10.dp,
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(50.dp),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 3.dp),
-                ) {
-                    if (episode.rating.isNotBlank()) {
-                        ImdbRatingBadge(rating = episode.rating, compact = true)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "S${episode.seasonNumber}B${episode.episodeNumber} • ${episode.title}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 3.dp),
+                    ) {
+                        if (isWatched) {
+                            WatchedBadge(compact = true)
+                        } else if (hasPartial && watchedProgress != null) {
+                            Text(
+                                text = FormatUtils.formatDuration(watchedProgress.positionMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = SignalTealSoft,
+                            )
+                        }
+                        if (episode.rating.isNotBlank()) {
+                            ImdbRatingBadge(rating = episode.rating, compact = true)
+                        }
+                        if (episode.durationText.isNotBlank()) {
+                            Text(
+                                text = episode.durationText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    if (episode.durationText.isNotBlank()) {
+                    if (episode.plot.isNotBlank()) {
                         Text(
-                            text = episode.durationText,
-                            style = MaterialTheme.typography.labelSmall,
+                            text = episode.plot,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
-                if (episode.plot.isNotBlank()) {
-                    Text(
-                        text = episode.plot,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
+                Icon(
+                    imageVector = if (isWatched) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(if (isWatched) R.string.watched_badge else R.string.watch_now),
+                    tint = if (isWatched) SignalTealHighlight else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
             }
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = stringResource(R.string.watch_now),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp),
-            )
+            if (progressFrac > 0f) {
+                Spacer(Modifier.height(7.dp))
+                LinearProgressIndicator(
+                    progress = { progressFrac },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = SignalTealHighlight,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                )
+            }
         }
     }
 }

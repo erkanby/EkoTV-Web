@@ -1,15 +1,16 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,14 +23,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistPlay
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,17 +54,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,21 +77,33 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ChannelItem
 import com.example.data.StreamContentType
+import com.example.ui.theme.AmberCoralDeep
+import com.example.ui.theme.AmberCoralHighlight
+import com.example.ui.theme.AmberCoralPrimary
 import com.example.ui.theme.LivePulseRed
+import com.example.ui.theme.SignalTealDeep
+import com.example.ui.theme.SignalTealHighlight
+import com.example.ui.theme.SignalTealSecondary
+import com.example.ui.theme.SignalTealSoft
+import com.example.ui.theme.WarmGoldDeep
+import com.example.ui.theme.WarmGoldHighlight
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 private fun posterGradientPair(title: String): Pair<Color, Color> {
     val palettePairs = listOf(
-        Color(0xFFFF6B3D) to Color(0xFF6E2212),
-        Color(0xFF2EE6C5) to Color(0xFF0A4E47),
-        Color(0xFFF5B841) to Color(0xFF664308),
-        Color(0xFF6B8AFF) to Color(0xFF1D2E6F),
-        Color(0xFFFF5C8A) to Color(0xFF6E1631),
+        Color(0xFFC45128) to Color(0xFF471808),
+        Color(0xFF1A8F7A) to Color(0xFF07342C),
+        Color(0xFFC9952E) to Color(0xFF483106),
+        Color(0xFF4462B8) to Color(0xFF14214C),
+        Color(0xFFB33B5C) to Color(0xFF481022),
     )
     return palettePairs[abs(title.hashCode()) % palettePairs.size]
 }
@@ -241,16 +257,28 @@ fun StreamTypeBadge(
     modifier: Modifier = Modifier,
     solidBackdrop: Boolean = false,
 ) {
+    val shape = RoundedCornerShape(8.dp)
     when (type) {
         StreamContentType.LIVE -> {
+            val bgBrush = if (solidBackdrop) {
+                Brush.verticalGradient(listOf(Color(0xFF3A1016).copy(alpha = 0.94f), Color(0xFF17070A).copy(alpha = 0.96f)))
+            } else {
+                Brush.verticalGradient(listOf(LivePulseRed.copy(alpha = 0.24f), Color(0xFF521118).copy(alpha = 0.30f)))
+            }
             Surface(
                 modifier = modifier,
-                shape = RoundedCornerShape(8.dp),
-                color = if (solidBackdrop) Color(0xFF1A090B).copy(alpha = 0.88f) else LivePulseRed.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, LivePulseRed.copy(alpha = 0.52f)),
+                shape = shape,
+                color = Color.Transparent,
+                shadowElevation = if (solidBackdrop) 4.dp else 0.dp,
+                border = BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(listOf(Color(0xFFFF7A85).copy(alpha = 0.62f), LivePulseRed.copy(alpha = 0.36f))),
+                ),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier
+                        .background(bgBrush)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -263,44 +291,113 @@ fun StreamTypeBadge(
                     Text(
                         text = stringResource(R.string.live_badge),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LivePulseRed,
+                        color = Color(0xFFFF8A93),
                     )
                 }
             }
         }
 
         StreamContentType.VOD -> {
-            val accent = MaterialTheme.colorScheme.secondary
+            val bgBrush = if (solidBackdrop) {
+                Brush.verticalGradient(listOf(SignalTealDeep.copy(alpha = 0.94f), Color(0xFF061B17).copy(alpha = 0.96f)))
+            } else {
+                Brush.verticalGradient(listOf(SignalTealSecondary.copy(alpha = 0.24f), SignalTealDeep.copy(alpha = 0.32f)))
+            }
             Surface(
                 modifier = modifier,
-                shape = RoundedCornerShape(8.dp),
-                color = if (solidBackdrop) Color(0xFF061B18).copy(alpha = 0.88f) else accent.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                shape = shape,
+                color = Color.Transparent,
+                shadowElevation = if (solidBackdrop) 4.dp else 0.dp,
+                border = BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(listOf(SignalTealHighlight.copy(alpha = 0.65f), SignalTealDeep.copy(alpha = 0.55f))),
+                ),
             ) {
                 Text(
                     text = stringResource(R.string.vod_badge),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = accent,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    color = SignalTealSoft,
+                    modifier = Modifier
+                        .background(bgBrush)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
         }
 
         StreamContentType.SERIES -> {
-            val accent = MaterialTheme.colorScheme.primary
+            val bgBrush = if (solidBackdrop) {
+                Brush.verticalGradient(listOf(AmberCoralDeep.copy(alpha = 0.94f), Color(0xFF230D06).copy(alpha = 0.96f)))
+            } else {
+                Brush.verticalGradient(listOf(AmberCoralPrimary.copy(alpha = 0.26f), AmberCoralDeep.copy(alpha = 0.34f)))
+            }
             Surface(
                 modifier = modifier,
-                shape = RoundedCornerShape(8.dp),
-                color = if (solidBackdrop) Color(0xFF1F0E08).copy(alpha = 0.88f) else accent.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.52f)),
+                shape = shape,
+                color = Color.Transparent,
+                shadowElevation = if (solidBackdrop) 4.dp else 0.dp,
+                border = BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(listOf(AmberCoralHighlight.copy(alpha = 0.68f), AmberCoralDeep.copy(alpha = 0.52f))),
+                ),
             ) {
                 Text(
                     text = stringResource(R.string.series_badge),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = accent,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .background(bgBrush)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun WatchedBadge(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val shape = RoundedCornerShape(if (compact) 7.dp else 9.dp)
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = Color.Transparent,
+        shadowElevation = 4.dp,
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(listOf(SignalTealHighlight.copy(alpha = 0.78f), SignalTealDeep.copy(alpha = 0.65f))),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            SignalTealSecondary.copy(alpha = 0.92f),
+                            SignalTealDeep.copy(alpha = 0.96f),
+                        )
+                    )
+                )
+                .padding(
+                    horizontal = if (compact) 6.dp else 8.dp,
+                    vertical = if (compact) 2.dp else 3.5.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = stringResource(R.string.watched_badge),
+                tint = Color(0xFFEAFDF9),
+                modifier = Modifier.size(if (compact) 11.dp else 13.dp),
+            )
+            Text(
+                text = stringResource(R.string.watched_badge),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color(0xFFEAFDF9),
+                maxLines = 1,
+            )
         }
     }
 }
@@ -311,7 +408,6 @@ fun CatchUpBadge(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    val accent = MaterialTheme.colorScheme.secondary
     val label = if (archiveDays > 0) {
         "${archiveDays}g"
     } else if (compact) {
@@ -322,27 +418,36 @@ fun CatchUpBadge(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(if (compact) 6.dp else 8.dp),
-        color = accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        color = Color.Transparent,
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(listOf(SignalTealHighlight.copy(alpha = 0.58f), SignalTealDeep.copy(alpha = 0.45f))),
+        ),
     ) {
         Row(
-            modifier = Modifier.padding(
-                horizontal = if (compact) 5.dp else 7.dp,
-                vertical = if (compact) 2.dp else 3.dp,
-            ),
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(SignalTealSecondary.copy(alpha = 0.24f), SignalTealDeep.copy(alpha = 0.32f))
+                    )
+                )
+                .padding(
+                    horizontal = if (compact) 5.dp else 7.dp,
+                    vertical = if (compact) 2.dp else 3.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.History,
                 contentDescription = stringResource(R.string.catchup_badge_short),
-                tint = accent,
+                tint = SignalTealSoft,
                 modifier = Modifier.size(if (compact) 11.dp else 13.dp),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = accent,
+                color = SignalTealSoft,
                 maxLines = 1,
             )
         }
@@ -381,7 +486,6 @@ fun SyncStatusPill(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterMediaCard(
     channel: ChannelItem,
@@ -392,18 +496,24 @@ fun PosterMediaCard(
     cardFocusModifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(18.dp)
-    val haptic = LocalHapticFeedback.current
+    val favoriteMenuRequester = LocalFavoriteMenuRequester.current
+    val resolvedLongClick: () -> Unit = {
+        if (onLongClick != null) {
+            onLongClick()
+        } else if (favoriteMenuRequester != null) {
+            favoriteMenuRequester(channel)
+        } else {
+            onToggleFavorite()
+        }
+    }
     Surface(
         modifier = modifier
-            .tvFocusHighlight(shape = shape, focusedScale = 1.03f)
+            .tvFocusHighlight(shape = shape, focusedScale = 1.032f)
             .clip(shape)
             .then(cardFocusModifier)
-            .combinedClickable(
+            .tvAwareClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    (onLongClick ?: onToggleFavorite)()
-                },
+                onLongClick = resolvedLongClick,
             )
             .testTag("poster_card_${channel.id}"),
         shape = shape,
@@ -426,14 +536,14 @@ fun PosterMediaCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(112.dp)
+                    .height(118.dp)
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xFF0B0D12).copy(alpha = 0.72f),
-                                Color(0xFF0B0D12).copy(alpha = 0.96f),
+                                Color(0xFF0A0C11).copy(alpha = 0.74f),
+                                Color(0xFF0A0C11).copy(alpha = 0.97f),
                             )
                         )
                     ),
@@ -454,13 +564,19 @@ fun PosterMediaCard(
                 }
             }
 
-            // Bottom metadata & favorite action
+            // Bottom metadata & watched / progress indicators
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomStart)
                     .padding(start = 10.dp, end = 6.dp, bottom = 8.dp),
             ) {
+                if (channel.isWatched) {
+                    WatchedBadge(
+                        compact = true,
+                        modifier = Modifier.padding(bottom = 5.dp),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
@@ -498,7 +614,7 @@ fun PosterMediaCard(
                             .padding(end = 4.dp)
                             .height(3.5.dp)
                             .clip(RoundedCornerShape(50)),
-                        color = MaterialTheme.colorScheme.secondary,
+                        color = SignalTealHighlight,
                         trackColor = Color.White.copy(alpha = 0.2f),
                         strokeCap = StrokeCap.Round,
                     )
@@ -508,7 +624,6 @@ fun PosterMediaCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChannelCard(
     channel: ChannelItem,
@@ -519,19 +634,25 @@ fun ChannelCard(
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val isPosterItem = channel.parsedType == StreamContentType.VOD || channel.parsedType == StreamContentType.SERIES
-    val haptic = LocalHapticFeedback.current
+    val favoriteMenuRequester = LocalFavoriteMenuRequester.current
+    val resolvedLongClick: () -> Unit = {
+        if (onLongClick != null) {
+            onLongClick()
+        } else if (favoriteMenuRequester != null) {
+            favoriteMenuRequester(channel)
+        } else {
+            onToggleFavorite()
+        }
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
-            .combinedClickable(
+            .tvAwareClickable(
                 onClick = onPlay,
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    (onLongClick ?: onToggleFavorite)()
-                },
+                onLongClick = resolvedLongClick,
             )
             .testTag("channel_card_${channel.id}"),
         shape = RoundedCornerShape(18.dp),
@@ -574,6 +695,9 @@ fun ChannelCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         StreamTypeBadge(type = channel.parsedType)
+                        if (channel.isWatched) {
+                            WatchedBadge(compact = true)
+                        }
                         if (channel.parsedType == StreamContentType.LIVE && channel.tvArchive) {
                             CatchUpBadge(archiveDays = channel.tvArchiveDuration, compact = true)
                         }
@@ -605,7 +729,7 @@ fun ChannelCard(
                         Text(
                             text = timeLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
+                            color = SignalTealSoft,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -619,13 +743,17 @@ fun ChannelCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(AmberCoralHighlight.copy(alpha = 0.28f), AmberCoralDeep.copy(alpha = 0.36f))
+                            )
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -638,7 +766,7 @@ fun ChannelCard(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(50)),
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = SignalTealHighlight,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     strokeCap = StrokeCap.Round,
                 )
@@ -812,25 +940,41 @@ fun CategoryRowCard(
     val latestOnFocused by rememberUpdatedState(onFocused)
     var isFocused by remember { mutableStateOf(false) }
 
-    val primary = MaterialTheme.colorScheme.primary
+    val focusProgress by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0f,
+        animationSpec = tween(durationMillis = 105, easing = FastOutSlowInEasing),
+        label = "cat_focus_progress",
+    )
     val accentBarHeight by animateDpAsState(
         targetValue = when {
-            isFocused -> if (compact) 18.dp else 20.dp
-            highlighted -> if (compact) 12.dp else 14.dp
+            isFocused -> if (compact) 19.dp else 22.dp
+            highlighted -> if (compact) 13.dp else 15.dp
             else -> 0.dp
         },
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
         label = "cat_bar_height",
     )
     val containerColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color(0xFF232B3A)
-            highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
+            isFocused -> Color(0xFF232C3C)
+            highlighted -> Color(0xFF1D2330)
             else -> MaterialTheme.colorScheme.surfaceContainerLow
         },
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = 115),
         label = "cat_bg",
     )
+
+    val rowBevelBrush = when {
+        isFocused -> Brush.verticalGradient(
+            listOf(Color(0xFF2A3448), Color(0xFF1B2231))
+        )
+        highlighted -> Brush.verticalGradient(
+            listOf(AmberCoralDeep.copy(alpha = 0.28f), Color(0xFF151923))
+        )
+        else -> Brush.verticalGradient(
+            listOf(containerColor, Color(0xFF0E121A))
+        )
+    }
 
     Surface(
         modifier = modifier
@@ -843,6 +987,15 @@ fun CategoryRowCard(
                 if (state.isFocused) {
                     latestOnFocused?.invoke()
                 }
+            }
+            .graphicsLayer {
+                val scale = 1f + 0.016f * focusProgress
+                scaleX = scale
+                scaleY = scale
+                translationX = 3.dp.toPx() * focusProgress
+                shadowElevation = if (focusProgress > 0.01f) 8.dp.toPx() * focusProgress else 0f
+                this.shape = shape
+                clip = false
             }
             .then(
                 if (onFocused != null) {
@@ -864,32 +1017,40 @@ fun CategoryRowCard(
             .then(cardFocusModifier)
             .clickable(onClick = onClick),
         shape = shape,
-        color = containerColor,
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (isFocused) 1.75.dp else 1.dp,
-            color = when {
-                isFocused -> Color(0xFFF3F6FC)
-                highlighted -> primary.copy(alpha = 0.45f)
-                else -> Color.White.copy(alpha = 0.06f)
+            brush = when {
+                isFocused -> Brush.verticalGradient(listOf(Color(0xFFF3F6FC), Color(0xFFA7B5CC)))
+                highlighted -> Brush.verticalGradient(listOf(AmberCoralHighlight.copy(alpha = 0.65f), AmberCoralDeep.copy(alpha = 0.45f)))
+                else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.03f)))
             },
         ),
     ) {
         Row(
-            modifier = Modifier.padding(
-                start = if (compact) 8.dp else 10.dp,
-                end = if (compact) 10.dp else 12.dp,
-                top = if (compact) 9.dp else 12.dp,
-                bottom = if (compact) 9.dp else 12.dp,
-            ),
+            modifier = Modifier
+                .background(rowBevelBrush)
+                .padding(
+                    start = if (compact) 8.dp else 10.dp,
+                    end = if (compact) 10.dp else 12.dp,
+                    top = if (compact) 9.dp else 12.dp,
+                    bottom = if (compact) 9.dp else 12.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .width(3.dp)
+                    .width(3.5.dp)
                     .height(accentBarHeight)
                     .clip(RoundedCornerShape(50))
-                    .background(if (isFocused) Color(0xFFF3F6FC) else primary),
+                    .background(
+                        if (isFocused) {
+                            Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFB5C4DC)))
+                        } else {
+                            Brush.verticalGradient(listOf(AmberCoralHighlight, AmberCoralPrimary, AmberCoralDeep))
+                        }
+                    ),
             )
 
             Text(
@@ -917,7 +1078,7 @@ fun CategoryRowCard(
                 shape = RoundedCornerShape(7.dp),
                 color = when {
                     isFocused -> Color.White.copy(alpha = 0.14f)
-                    highlighted -> primary.copy(alpha = 0.18f)
+                    highlighted -> AmberCoralPrimary.copy(alpha = 0.24f)
                     else -> Color.White.copy(alpha = 0.06f)
                 },
             ) {
@@ -929,7 +1090,7 @@ fun CategoryRowCard(
                     ),
                     color = when {
                         isFocused -> Color.White
-                        highlighted -> primary
+                        highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     modifier = Modifier.padding(
@@ -942,7 +1103,6 @@ fun CategoryRowCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiveChannelGridCard(
     channel: ChannelItem,
@@ -953,20 +1113,26 @@ fun LiveChannelGridCard(
     onLongClick: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val favoriteMenuRequester = LocalFavoriteMenuRequester.current
+    val resolvedLongClick: () -> Unit = {
+        if (onLongClick != null) {
+            onLongClick()
+        } else if (favoriteMenuRequester != null) {
+            favoriteMenuRequester(channel)
+        } else {
+            onToggleFavorite()
+        }
+    }
     val shape = RoundedCornerShape(if (compact) 11.dp else 13.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .tvFocusHighlight(shape = shape)
+            .tvFocusHighlight(shape = shape, focusedScale = 1.022f)
             .clip(shape)
             .then(cardFocusModifier)
-            .combinedClickable(
+            .tvAwareClickable(
                 onClick = onPlay,
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    (onLongClick ?: onToggleFavorite)()
-                },
+                onLongClick = resolvedLongClick,
             )
             .testTag("live_grid_card_${channel.id}"),
         shape = shape,
@@ -1029,6 +1195,238 @@ fun LiveChannelGridCard(
                             archiveDays = channel.tvArchiveDuration,
                             compact = true,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * TV & Touch long-press favorite action dialog shown when holding OK/Enter or long-pressing
+ * any live channel, movie, or series poster card. Includes a fresh-KeyDown guard so releasing
+ * the remote OK button after holding never prematurely activates or dismisses the menu.
+ */
+@Composable
+fun ItemFavoriteActionDialog(
+    channel: ChannelItem,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val actionFocusRequester = remember { FocusRequester() }
+    var sawFreshSelectKeyDown by remember(channel.id) { mutableStateOf(false) }
+
+    LaunchedEffect(channel.id) {
+        delay(80L)
+        runCatching { actionFocusRequester.requestFocus() }
+    }
+
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val accentTop = if (isFavorite) Color(0xFFE05A70) else AmberCoralHighlight
+    val accentBase = if (isFavorite) Color(0xFFA82B41) else AmberCoralPrimary
+    val accentDeep = if (isFavorite) Color(0xFF681626) else AmberCoralDeep
+    val isPoster = channel.parsedType == StreamContentType.VOD || channel.parsedType == StreamContentType.SERIES
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .widthIn(max = 396.dp)
+                .onPreviewKeyEvent { event ->
+                    val code = event.nativeKeyEvent.keyCode
+                    val isSelect = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                        code == KeyEvent.KEYCODE_ENTER ||
+                        code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                        code == KeyEvent.KEYCODE_BUTTON_A
+                    if (!isSelect) return@onPreviewKeyEvent false
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.repeatCount == 0) {
+                                sawFreshSelectKeyDown = true
+                                false
+                            } else {
+                                !sawFreshSelectKeyDown
+                            }
+                        }
+
+                        KeyEventType.KeyUp -> {
+                            if (!sawFreshSelectKeyDown) {
+                                true
+                            } else {
+                                sawFreshSelectKeyDown = false
+                                false
+                            }
+                        }
+
+                        else -> false
+                    }
+                }
+                .testTag("item_favorite_action_dialog"),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shadowElevation = 24.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        accentTop.copy(alpha = 0.52f),
+                        outlineColor.copy(alpha = 0.72f),
+                    )
+                ),
+            ),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(88.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    accentBase.copy(alpha = 0.16f),
+                                    Color.Transparent,
+                                )
+                            )
+                        )
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, outlineColor.copy(alpha = 0.55f)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (isPoster) {
+                                PosterThumbnail(
+                                    title = channel.title,
+                                    posterUrl = channel.logoUrl,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier
+                                        .width(42.dp)
+                                        .height(60.dp),
+                                )
+                            } else {
+                                ChannelLogo(
+                                    title = channel.title,
+                                    logoUrl = channel.logoUrl,
+                                    size = 36.dp,
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = channel.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    StreamTypeBadge(type = channel.parsedType)
+                                    if (channel.groupName.isNotBlank()) {
+                                        Text(
+                                            text = channel.groupName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Primary 3D Sculpted Favorite Button
+                    Surface(
+                        onClick = onToggleFavorite,
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Transparent,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(
+                            1.dp,
+                            Brush.verticalGradient(listOf(accentTop.copy(alpha = 0.85f), accentDeep.copy(alpha = 0.7f))),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .focusRequester(actionFocusRequester)
+                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                            .testTag("dialog_toggle_favorite_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(listOf(accentTop, accentBase, accentDeep))
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = null,
+                                tint = Color(0xFFFFF6F2),
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(
+                                    if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites
+                                ),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFFFF6F2),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    // Cancel Button
+                    Surface(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, outlineColor.copy(alpha = 0.85f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                            .testTag("dialog_favorite_cancel_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.cancel_action),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

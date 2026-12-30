@@ -90,6 +90,7 @@ import com.example.ui.components.PosterThumbnail
 import com.example.ui.components.StreamTypeBadge
 import com.example.ui.components.TopPlaylistsButton
 import com.example.ui.components.TopProfileAvatarButton
+import com.example.ui.components.tvAwareClickable
 import com.example.ui.components.tvFocusHighlight
 
 private val EPISODE_TITLE_REGEX = Regex("""\bS\d+\s*[BE]\s*\d+\b""", RegexOption.IGNORE_CASE)
@@ -194,6 +195,7 @@ fun HomeScreen(
     val resumableSyncState = remember(syncState, liveStreamUrls) {
         syncState?.takeUnless { state ->
             state.parsedType == StreamContentType.LIVE ||
+                state.isWatched ||
                 state.streamUrl in liveStreamUrls ||
                 state.streamUrl.contains("/live/", ignoreCase = true)
         }
@@ -235,14 +237,21 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_akistv_fg_1798105541847),
-                            contentDescription = stringResource(R.string.cd_app_logo),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp)),
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(11.dp),
+                            color = Color(0xFF0B1014),
+                            shadowElevation = 6.dp,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
+                                contentDescription = stringResource(R.string.cd_app_logo),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(11.dp)),
+                            )
+                        }
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
@@ -756,14 +765,12 @@ private fun HomeSectionHeader(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueWatchingHeroCard(
     syncState: PlaybackSyncState,
     onResume: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val bannerPreview = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_stream_banner_1798105544246)
     } else null
@@ -774,17 +781,14 @@ private fun ContinueWatchingHeroCard(
             .fillMaxWidth()
             .tvFocusHighlight(shape = RoundedCornerShape(24.dp), focusedScale = 1.015f)
             .clip(RoundedCornerShape(24.dp))
-            .combinedClickable(
+            .tvAwareClickable(
                 onClick = onResume,
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                },
+                onLongClick = onLongClick,
             )
             .testTag("continue_watching_card"),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             AsyncImage(
@@ -949,26 +953,21 @@ private fun ContinueWatchingHeroCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecentLiveCard(
     channel: ChannelItem,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     Surface(
         modifier = Modifier
             .width(188.dp)
             .height(94.dp)
             .tvFocusHighlight(shape = RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(
+            .tvAwareClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                },
+                onLongClick = onLongClick,
             )
             .testTag("recent_live_card_${channel.id}"),
         shape = RoundedCornerShape(16.dp),

@@ -133,17 +133,17 @@ fun AuthScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = ObsidianBackground.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    color = Color(0xFF0B1014),
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_akistv_fg_1798105541847),
+                        painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
                         contentDescription = stringResource(R.string.cd_app_logo),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(46.dp)
-                            .padding(4.dp)
-                            .clip(RoundedCornerShape(12.dp)),
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(16.dp)),
                     )
                 }
                 Spacer(Modifier.width(12.dp))

@@ -942,12 +942,12 @@ class IptvViewModel(
         val latestSync = syncState.value
         val candidate = matched ?: channel
         val isLiveTarget = isKnownLiveStream(channel) || isKnownLiveStream(candidate)
-        val resolvedPosition = if (forceFromStart || isLiveTarget) {
+        val resolvedPosition = if (forceFromStart || isLiveTarget || candidate.isWatched) {
             0L
         } else {
             when {
-                candidate.positionMs > 0L -> candidate.positionMs
-                latestSync != null && latestSync.streamUrl == candidate.streamUrl -> latestSync.positionMs
+                candidate.hasResumableProgress -> candidate.positionMs
+                latestSync != null && latestSync.streamUrl == candidate.streamUrl && !latestSync.isWatched -> latestSync.positionMs
                 else -> 0L
             }
         }

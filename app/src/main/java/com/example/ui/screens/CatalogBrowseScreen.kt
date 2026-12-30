@@ -98,6 +98,7 @@ import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.components.TopPlaylistsButton
 import com.example.ui.components.TopProfileAvatarButton
 import com.example.ui.components.rememberIsTelevision
+import com.example.ui.components.verticalViewportEdgeEffect
 import com.example.ui.state.BrowseScrollState
 import com.example.ui.state.CategoryScrollAnchor
 
@@ -479,14 +480,21 @@ fun CatalogBrowseScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = if (isCompactLandscape) Modifier else Modifier.weight(1f),
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_akistv_fg_1798105541847),
-                        contentDescription = stringResource(R.string.cd_app_logo),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(if (isCompactLandscape) 28.dp else 36.dp)
-                            .clip(RoundedCornerShape(if (isCompactLandscape) 8.dp else 10.dp)),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp),
+                        color = Color(0xFF0B1014),
+                        shadowElevation = 5.dp,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
+                            contentDescription = stringResource(R.string.cd_app_logo),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(if (isCompactLandscape) 30.dp else 38.dp)
+                                .clip(RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp)),
+                        )
+                    }
                     Spacer(Modifier.width(if (isCompactLandscape) 8.dp else 10.dp))
                     Column {
                         Text(
@@ -898,6 +906,10 @@ fun CatalogBrowseScreen(
                                         }
                                     },
                                     compact = isCompactLandscape,
+                                    modifier = Modifier.verticalViewportEdgeEffect(
+                                        listState = splitCategoryListState,
+                                        itemKey = "split_cat_all",
+                                    ),
                                     cardFocusModifier = Modifier
                                         .focusRequester(rowRequester)
                                         .focusProperties { canFocus = !isOverlayOpen },
@@ -922,6 +934,10 @@ fun CatalogBrowseScreen(
                                         }
                                     },
                                     compact = isCompactLandscape,
+                                    modifier = Modifier.verticalViewportEdgeEffect(
+                                        listState = splitCategoryListState,
+                                        itemKey = rowKey,
+                                    ),
                                     cardFocusModifier = Modifier
                                         .focusRequester(rowRequester)
                                         .focusProperties { canFocus = !isOverlayOpen },
@@ -1005,8 +1021,14 @@ fun CatalogBrowseScreen(
                         } else {
                             val rows = displayed.chunked(cols)
                             items(rows, key = { row -> GRID_KEY_PREFIX + row.first().id }) { rowItems ->
+                                val rowKey = GRID_KEY_PREFIX + rowItems.first().id
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalViewportEdgeEffect(
+                                            listState = splitGridListState,
+                                            itemKey = rowKey,
+                                        ),
                                     horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
                                 ) {
                                     rowItems.forEachIndexed { colIndex, item ->
@@ -1266,6 +1288,10 @@ fun CatalogBrowseScreen(
                                 name = "Tümü ($screenTitle)",
                                 count = totalSectionCount,
                                 highlighted = true,
+                                modifier = Modifier.verticalViewportEdgeEffect(
+                                    listState = phoneCategoryListState,
+                                    itemKey = "cat_all",
+                                ),
                                 onClick = {
                                     updateScrollState { state ->
                                         state.copy(
@@ -1278,10 +1304,15 @@ fun CatalogBrowseScreen(
                             )
                         }
                         items(sectionCategories, key = { (key, _) -> "cat_$key" }) { (key, cat) ->
+                            val rowKey = "cat_$key"
                             CategoryRowCard(
                                 name = cat.name,
                                 count = cat.count,
                                 highlighted = false,
+                                modifier = Modifier.verticalViewportEdgeEffect(
+                                    listState = phoneCategoryListState,
+                                    itemKey = rowKey,
+                                ),
                                 onClick = {
                                     updateScrollState { state ->
                                         state.copy(
@@ -1400,8 +1431,14 @@ fun CatalogBrowseScreen(
                             // Always side-by-side 2 columns ("yan yana") for BOTH posters and Live TV!
                             val rows = displayed.chunked(2)
                             items(rows, key = { row -> GRID_KEY_PREFIX + row.first().id }) { rowItems ->
+                                val rowKey = GRID_KEY_PREFIX + rowItems.first().id
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalViewportEdgeEffect(
+                                            listState = phoneItemsListState,
+                                            itemKey = rowKey,
+                                        ),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     rowItems.forEach { item ->

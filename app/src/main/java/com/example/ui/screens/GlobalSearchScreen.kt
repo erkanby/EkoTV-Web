@@ -279,14 +279,21 @@ fun GlobalSearchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_akistv_fg_1798105541847),
-                            contentDescription = stringResource(R.string.cd_app_logo),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(if (isCompactLandscape) 28.dp else 36.dp)
-                                .clip(RoundedCornerShape(if (isCompactLandscape) 8.dp else 10.dp)),
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp),
+                            color = Color(0xFF0B1014),
+                            shadowElevation = 5.dp,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
+                                contentDescription = stringResource(R.string.cd_app_logo),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(if (isCompactLandscape) 30.dp else 38.dp)
+                                    .clip(RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp)),
+                            )
+                        }
                         Spacer(Modifier.width(if (isCompactLandscape) 8.dp else 10.dp))
                         Text(
                             text = stringResource(R.string.global_search_title),
