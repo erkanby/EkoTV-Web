@@ -37,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.layout.Arrangement
@@ -2152,7 +2153,12 @@ fun PlayerScreen(
                             onToggleEpgDrawer = if (isLiveChannel && !showDockedEpgLayout) {
                                 {
                                     interactionTick++
-                                    showEpgDrawer = !showEpgDrawer
+                                    val opening = !showEpgDrawer
+                                    showEpgDrawer = opening
+                                    if (opening) {
+                                        showChannelDrawer = false
+                                        showControls = false
+                                    }
                                 }
                             } else null,
                             showChannelsButton = showLiveChannelDrawer,
@@ -2209,11 +2215,10 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(Color.Black.copy(alpha = 0.45f))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { showEpgDrawer = false },
-                                ),
+                                .focusProperties { canFocus = false }
+                                .pointerInput(Unit) {
+                                    detectTapGestures(onTap = { showEpgDrawer = false })
+                                },
                         )
                     }
 

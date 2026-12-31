@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +45,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -49,8 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +78,8 @@ import com.example.data.UiState
 import com.example.ui.components.CatchUpBadge
 import com.example.ui.components.ChannelLogo
 import com.example.ui.components.FormatUtils
+import com.example.ui.components.SteadyListBringIntoViewSpec
+import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.LivePulseRed
 import kotlinx.coroutines.delay
 
@@ -73,6 +88,7 @@ private sealed interface EpgListRow {
     data class ProgramRow(val key: String, val program: EpgProgram) : EpgListRow
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun EpgTimelinePanel(
     channel: ChannelItem,
@@ -95,6 +111,8 @@ internal fun EpgTimelinePanel(
     }
 
     val listState = rememberLazyListState()
+    val rowRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val headerRefreshRequester = remember { FocusRequester() }
     val programs = (epgState as? UiState.Success)?.data.orEmpty()
 
     val flatRows = remember(programs, nowMs) {
@@ -116,26 +134,63 @@ internal fun EpgTimelinePanel(
         }
     }
 
+    val initialTargetRowIndex = remember(flatRows, activeCatchUp, nowMs) {
+        val catchUpIdx = if (activeCatchUp != null) {
+            flatRows.indexOfFirst { row ->
+                row is EpgListRow.ProgramRow &&
+                    row.program.id == activeCatchUp.program.id &&
+                    row.program.startTimestampMs == activeCatchUp.program.startTimestampMs
+            }
+        } else {
+            -1
+        }
+        when {
+            catchUpIdx >= 0 -> catchUpIdx
+            else -> {
+                val liveIdx = flatRows.indexOfFirst { row ->
+                    row is EpgListRow.ProgramRow && row.program.isCurrentlyAiring(nowMs)
+                }
+                if (liveIdx >= 0) {
+                    liveIdx
+                } else {
+                    val upcomingIdx = flatRows.indexOfFirst { row ->
+                        row is EpgListRow.ProgramRow && !row.program.isPast(nowMs)
+                    }
+                    if (upcomingIdx >= 0) {
+                        upcomingIdx
+                    } else {
+                        flatRows.indexOfLast { it is EpgListRow.ProgramRow }
+                    }
+                }
+            }
+        }
+    }
+
     var scrolledChannelKey by remember { mutableStateOf("") }
-    LaunchedEffect(channel.id, flatRows.size) {
-        val targetKey = "${channel.id}_${flatRows.size}"
-        if (flatRows.isNotEmpty() && scrolledChannelKey != targetKey) {
-            val liveRowIdx = flatRows.indexOfFirst { row ->
-                row is EpgListRow.ProgramRow && row.program.isCurrentlyAiring(nowMs)
+    LaunchedEffect(channel.id, flatRows.size, isSideDrawer, epgState is UiState.Success) {
+        if (flatRows.isNotEmpty() && initialTargetRowIndex >= 0) {
+            val targetKey = "${channel.id}_${flatRows.size}"
+            if (scrolledChannelKey != targetKey) {
+                // Show 1-2 past catch-up programs right above the live/active program for instant discovery
+                listState.scrollToItem((initialTargetRowIndex - 2).coerceAtLeast(0))
+                scrolledChannelKey = targetKey
             }
-            if (liveRowIdx >= 0) {
-                // Show 1-2 past catch-up programs right above the live program for instant discovery
-                listState.scrollToItem((liveRowIdx - 2).coerceAtLeast(0))
-            } else {
-                // Fallback to the closest upcoming or most recent program
-                val firstUpcoming = flatRows.indexOfFirst { row ->
-                    row is EpgListRow.ProgramRow && !row.program.isPast(nowMs)
-                }
-                if (firstUpcoming >= 0) {
-                    listState.scrollToItem((firstUpcoming - 1).coerceAtLeast(0))
+            if (isSideDrawer) {
+                val targetRowKey = (flatRows.getOrNull(initialTargetRowIndex) as? EpgListRow.ProgramRow)?.key
+                if (targetRowKey != null) {
+                    delay(70L)
+                    repeat(8) {
+                        val req = rowRequesters[targetRowKey]
+                        if (req != null && runCatching { req.requestFocus() }.isSuccess) {
+                            return@LaunchedEffect
+                        }
+                        delay(35L)
+                    }
                 }
             }
-            scrolledChannelKey = targetKey
+        } else if (isSideDrawer && (epgState is UiState.Error || (epgState is UiState.Success && flatRows.isEmpty()))) {
+            delay(70L)
+            runCatching { headerRefreshRequester.requestFocus() }
         }
     }
 
@@ -211,7 +266,9 @@ internal fun EpgTimelinePanel(
                     if (!isSideDrawer) {
                         IconButton(
                             onClick = onToggleFavorite,
-                            modifier = Modifier.testTag("epg_header_favorite"),
+                            modifier = Modifier
+                                .tvFocusHighlight(shape = CircleShape)
+                                .testTag("epg_header_favorite"),
                         ) {
                             Icon(
                                 imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -223,7 +280,10 @@ internal fun EpgTimelinePanel(
 
                     IconButton(
                         onClick = onRefreshEpg,
-                        modifier = Modifier.testTag("epg_refresh_button"),
+                        modifier = Modifier
+                            .focusRequester(headerRefreshRequester)
+                            .tvFocusHighlight(shape = CircleShape)
+                            .testTag("epg_refresh_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -235,7 +295,9 @@ internal fun EpgTimelinePanel(
                     if (onCloseDrawer != null) {
                         IconButton(
                             onClick = onCloseDrawer,
-                            modifier = Modifier.testTag("epg_drawer_close"),
+                            modifier = Modifier
+                                .tvFocusHighlight(shape = CircleShape)
+                                .testTag("epg_drawer_close"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -292,6 +354,7 @@ internal fun EpgTimelinePanel(
                             Surface(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
+                                    .tvFocusHighlight(shape = RoundedCornerShape(10.dp))
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(onClick = onReturnToLive)
                                     .testTag("epg_return_live_button"),
@@ -414,54 +477,66 @@ internal fun EpgTimelinePanel(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .testTag("epg_program_list"),
-                        contentPadding = PaddingValues(
-                            horizontal = if (isSideDrawer) 10.dp else 12.dp,
-                            vertical = 10.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    CompositionLocalProvider(
+                        LocalOverscrollFactory provides null,
+                        LocalBringIntoViewSpec provides SteadyListBringIntoViewSpec,
                     ) {
-                        items(flatRows, key = { row ->
-                            when (row) {
-                                is EpgListRow.DayHeader -> row.key
-                                is EpgListRow.ProgramRow -> row.key
-                            }
-                        }) { row ->
-                            when (row) {
-                                is EpgListRow.DayHeader -> {
-                                    EpgDayDivider(label = row.label)
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .testTag("epg_program_list"),
+                            contentPadding = PaddingValues(
+                                horizontal = if (isSideDrawer) 10.dp else 12.dp,
+                                vertical = 10.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(flatRows, key = { row ->
+                                when (row) {
+                                    is EpgListRow.DayHeader -> row.key
+                                    is EpgListRow.ProgramRow -> row.key
                                 }
+                            }) { row ->
+                                when (row) {
+                                    is EpgListRow.DayHeader -> {
+                                        EpgDayDivider(label = row.label)
+                                    }
 
-                                is EpgListRow.ProgramRow -> {
-                                    val program = row.program
-                                    val isCurrentLive = program.isCurrentlyAiring(nowMs)
-                                    val isPlayingThisCatchUp = activeCatchUp != null &&
-                                        activeCatchUp.program.id == program.id &&
-                                        activeCatchUp.program.startTimestampMs == program.startTimestampMs
-                                    val canCatchUp = program.canPlayCatchUp(
-                                        nowMs = nowMs,
-                                        channelHasArchive = channel.tvArchive,
-                                        archiveDays = channel.tvArchiveDuration,
-                                    )
-                                    EpgProgramRowCard(
-                                        program = program,
-                                        nowMs = nowMs,
-                                        isCurrentLive = isCurrentLive,
-                                        isWatchingLive = isCurrentLive && activeCatchUp == null,
-                                        isPlayingCatchUp = isPlayingThisCatchUp,
-                                        canPlayCatchUp = canCatchUp,
-                                        onClick = {
-                                            when {
-                                                isCurrentLive -> onReturnToLive()
-                                                canCatchUp -> onSelectCatchUp(program)
-                                            }
-                                        },
-                                    )
+                                    is EpgListRow.ProgramRow -> {
+                                        val program = row.program
+                                        val isCurrentLive = program.isCurrentlyAiring(nowMs)
+                                        val isPlayingThisCatchUp = activeCatchUp != null &&
+                                            activeCatchUp.program.id == program.id &&
+                                            activeCatchUp.program.startTimestampMs == program.startTimestampMs
+                                        val canCatchUp = program.canPlayCatchUp(
+                                            nowMs = nowMs,
+                                            channelHasArchive = channel.tvArchive,
+                                            archiveDays = channel.tvArchiveDuration,
+                                        )
+                                        val rowRequester = remember(row.key) { FocusRequester() }
+                                        DisposableEffect(row.key, rowRequester) {
+                                            rowRequesters[row.key] = rowRequester
+                                            onDispose { rowRequesters.remove(row.key, rowRequester) }
+                                        }
+                                        EpgProgramRowCard(
+                                            program = program,
+                                            nowMs = nowMs,
+                                            isCurrentLive = isCurrentLive,
+                                            isWatchingLive = isCurrentLive && activeCatchUp == null,
+                                            isPlayingCatchUp = isPlayingThisCatchUp,
+                                            canPlayCatchUp = canCatchUp,
+                                            isSideDrawer = isSideDrawer,
+                                            rowFocusRequester = rowRequester,
+                                            onClick = {
+                                                when {
+                                                    isCurrentLive -> onReturnToLive()
+                                                    canCatchUp -> onSelectCatchUp(program)
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -502,14 +577,19 @@ private fun EpgProgramRowCard(
     isWatchingLive: Boolean,
     isPlayingCatchUp: Boolean,
     canPlayCatchUp: Boolean,
+    isSideDrawer: Boolean,
+    rowFocusRequester: FocusRequester,
     onClick: () -> Unit,
 ) {
     val clickable = isCurrentLive || canPlayCatchUp
     val isFuture = program.isFuture(nowMs)
     val startStr = FormatUtils.formatEpgTime(program.startTimestampMs, program.startRaw)
     val endStr = FormatUtils.formatEpgTime(program.stopTimestampMs, program.endRaw)
+    var isFocused by remember { mutableStateOf(false) }
 
     val containerColor = when {
+        isFocused && isSideDrawer -> Color(0xFF232C3D)
+        isFocused -> MaterialTheme.colorScheme.surfaceContainerHighest
         isPlayingCatchUp -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)
         isWatchingLive -> LivePulseRed.copy(alpha = 0.14f)
         isCurrentLive -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -517,22 +597,55 @@ private fun EpgProgramRowCard(
         else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
     }
     val borderColor = when {
+        isFocused -> Color(0xFFF3F6FC)
         isPlayingCatchUp -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
         isWatchingLive -> LivePulseRed.copy(alpha = 0.55f)
         canPlayCatchUp -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
 
+    val shape = RoundedCornerShape(14.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
+            .focusRequester(rowFocusRequester)
+            .onFocusChanged { state ->
+                val focusedNow = state.isFocused || state.hasFocus
+                if (isFocused != focusedNow) {
+                    isFocused = focusedNow
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (clickable) {
+                            onClick()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> isSideDrawer
+                    else -> false
+                }
+            }
+            .clip(shape)
+            .then(
+                if (clickable) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier.focusable()
+                }
+            )
             .testTag("epg_item_${program.id}"),
-        shape = RoundedCornerShape(14.dp),
+        shape = shape,
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),
     ) {
         Column(
             modifier = Modifier
