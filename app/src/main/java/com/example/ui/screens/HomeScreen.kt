@@ -174,22 +174,24 @@ fun HomeScreen(
             }
     }
     val recentSeries = remember(watchedSorted, isLiveChannel) {
-        watchedSorted
+        val matching = watchedSorted
             .filter { ch ->
                 !isLiveChannel(ch) &&
                     (ch.parsedType == StreamContentType.SERIES || EPISODE_TITLE_REGEX.containsMatchIn(ch.title))
             }
             .distinctBy { extractSeriesGroupKey(it) }
-            .take(12)
+        val (unwatched, watched) = matching.partition { !it.isWatched }
+        (unwatched + watched).take(12)
     }
     val recentMovies = remember(watchedSorted, isLiveChannel) {
-        watchedSorted
+        val matching = watchedSorted
             .filter { ch ->
                 !isLiveChannel(ch) &&
                     ch.parsedType == StreamContentType.VOD &&
                     !EPISODE_TITLE_REGEX.containsMatchIn(ch.title)
             }
-            .take(12)
+        val (unwatched, watched) = matching.partition { !it.isWatched }
+        (unwatched + watched).take(12)
     }
 
     val resumableSyncState = remember(syncState, liveStreamUrls) {

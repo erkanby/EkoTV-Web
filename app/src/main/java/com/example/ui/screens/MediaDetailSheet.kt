@@ -411,7 +411,13 @@ fun MediaDetailSheet(
                             val isNextAfterWatched = seriesResumeTarget?.third == true
                             val initialSeason = resumeEp?.seasonNumber?.takeIf { it in seasonKeys } ?: seasonKeys.first()
                             var selectedSeason by remember(seasonKeys, initialSeason) { mutableIntStateOf(initialSeason) }
-                            val episodes = seriesDetailState.data.seasons[selectedSeason].orEmpty()
+                            val episodes = remember(seriesDetailState.data, selectedSeason, watchedByUrl) {
+                                val rawEpisodes = seriesDetailState.data.seasons[selectedSeason].orEmpty()
+                                val (unwatched, watched) = rawEpisodes.partition { ep ->
+                                    watchedByUrl[ep.streamUrl]?.isWatched != true
+                                }
+                                unwatched + watched
+                            }
 
                             if (resumeEp != null) {
                                 val hasProgress = resumeProgress != null && resumeProgress.hasResumableProgress

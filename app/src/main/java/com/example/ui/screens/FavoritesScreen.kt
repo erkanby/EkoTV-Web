@@ -126,7 +126,9 @@ fun FavoritesScreen(
                 StreamContentType.VOD -> movies.add(ch)
             }
         }
-        Triple(live.toList(), series.toList(), movies.toList())
+        val (unwatchedSeries, watchedSeries) = series.partition { !it.isWatched }
+        val (unwatchedMovies, watchedMovies) = movies.partition { !it.isWatched }
+        Triple(live.toList(), unwatchedSeries + watchedSeries, unwatchedMovies + watchedMovies)
     }
 
     val liveItems = groupedByType.first

@@ -340,18 +340,46 @@ fun CatalogBrowseScreen(
         raw
     }
 
-    val filteredTotalCount = filteredRawEntries.size
+    val watchedUrls = remember(overlayByUrl) {
+        overlayByUrl.values.asSequence()
+            .filter { it.isWatched }
+            .mapTo(HashSet()) { it.streamUrl }
+    }
+
+    val orderedRawEntries = remember(filteredRawEntries, contentType, watchedUrls) {
+        if (contentType == StreamContentType.LIVE || watchedUrls.isEmpty() || filteredRawEntries.size <= 1) {
+            filteredRawEntries
+        } else {
+            val unwatched = ArrayList<BrowseRawEntry>(filteredRawEntries.size)
+            val watched = ArrayList<BrowseRawEntry>()
+            filteredRawEntries.forEach { entry ->
+                val isWatched = when (entry) {
+                    is BrowseRawEntry.Cloud -> entry.channel.isWatched || entry.channel.streamUrl in watchedUrls
+                    is BrowseRawEntry.Xtream -> entry.parsed.streamUrl in watchedUrls
+                }
+                if (isWatched) watched.add(entry) else unwatched.add(entry)
+            }
+            if (watched.isEmpty()) {
+                filteredRawEntries
+            } else {
+                unwatched.addAll(watched)
+                unwatched
+            }
+        }
+    }
+
+    val filteredTotalCount = orderedRawEntries.size
 
     // Ensure the active playing channel or last-selected item is within visibleLimit after zapping/returning
-    LaunchedEffect(activePlayingChannelId, lastSelectedItemId, filteredRawEntries.size) {
+    LaunchedEffect(activePlayingChannelId, lastSelectedItemId, orderedRawEntries.size) {
         val desiredId = (if (contentType == StreamContentType.LIVE && !activePlayingChannelId.isNullOrBlank()) {
             activePlayingChannelId
         } else {
             lastSelectedItemId
         }).takeIf { it.isNotBlank() } ?: return@LaunchedEffect
 
-        if (filteredRawEntries.size <= visibleLimit) return@LaunchedEffect
-        val matchIdx = filteredRawEntries.indexOfFirst { entry ->
+        if (orderedRawEntries.size <= visibleLimit) return@LaunchedEffect
+        val matchIdx = orderedRawEntries.indexOfFirst { entry ->
             when (entry) {
                 is BrowseRawEntry.Cloud -> entry.channel.id == desiredId
                 is BrowseRawEntry.Xtream -> {
@@ -366,8 +394,8 @@ fun CatalogBrowseScreen(
     }
 
     // Materialize ONLY the visible slice (<= visibleLimit) into ChannelItem with cloud favorite/progress overlays
-    val displayedItems = remember(filteredRawEntries, visibleLimit, overlayByUrl, playlistUserIds) {
-        val slice = filteredRawEntries.take(visibleLimit)
+    val displayedItems = remember(orderedRawEntries, visibleLimit, overlayByUrl, playlistUserIds) {
+        val slice = orderedRawEntries.take(visibleLimit)
         val out = ArrayList<ChannelItem>(slice.size)
         val seenUrls = HashSet<String>(slice.size * 2)
         slice.forEach { entry ->

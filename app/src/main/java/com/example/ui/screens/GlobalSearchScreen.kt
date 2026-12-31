@@ -231,10 +231,30 @@ fun GlobalSearchScreen(
         results.liveItems.map { item -> overlayByUrl[item.streamUrl]?.let { item.copy(favorite = it.favorite) } ?: item }
     }
     val seriesVisible = remember(results.seriesItems, overlayByUrl) {
-        results.seriesItems.map { item -> overlayByUrl[item.streamUrl]?.let { item.copy(favorite = it.favorite) } ?: item }
+        val merged = results.seriesItems.map { item ->
+            overlayByUrl[item.streamUrl]?.let {
+                item.copy(
+                    favorite = it.favorite,
+                    positionMs = it.positionMs,
+                    durationMs = it.durationMs,
+                )
+            } ?: item
+        }
+        val (unwatched, watched) = merged.partition { !it.isWatched }
+        unwatched + watched
     }
     val moviesVisible = remember(results.movieItems, overlayByUrl) {
-        results.movieItems.map { item -> overlayByUrl[item.streamUrl]?.let { item.copy(favorite = it.favorite) } ?: item }
+        val merged = results.movieItems.map { item ->
+            overlayByUrl[item.streamUrl]?.let {
+                item.copy(
+                    favorite = it.favorite,
+                    positionMs = it.positionMs,
+                    durationMs = it.durationMs,
+                )
+            } ?: item
+        }
+        val (unwatched, watched) = merged.partition { !it.isWatched }
+        unwatched + watched
     }
 
     val showLiveSection = liveVisible.isNotEmpty() && (selectedFilter == null || selectedFilter == StreamContentType.LIVE)
@@ -650,7 +670,9 @@ private fun searchAcrossCatalogs(
 ): GlobalSearchResults {
     val liveOut = ArrayList<ChannelItem>(MAX_RESULTS_PER_SECTION)
     val seriesOut = ArrayList<ChannelItem>(MAX_RESULTS_PER_SECTION)
+    val seriesWatchedOut = ArrayList<ChannelItem>()
     val movieOut = ArrayList<ChannelItem>(MAX_RESULTS_PER_SECTION)
+    val movieWatchedOut = ArrayList<ChannelItem>()
     val seenLive = HashSet<String>(128)
     val seenSeries = HashSet<String>(128)
     val seenMovies = HashSet<String>(128)
@@ -709,8 +731,13 @@ private fun searchAcrossCatalogs(
             if (p.title.contains(query, ignoreCase = true) || p.groupName.contains(query, ignoreCase = true)) {
                 if (seenSeries.add(p.streamUrl)) {
                     totalSeries++
-                    if (seriesOut.size < MAX_RESULTS_PER_SECTION) {
-                        seriesOut.add(toChannelItem(plId, p))
+                    val isWatched = overlayByUrl[p.streamUrl]?.isWatched == true
+                    if (!isWatched) {
+                        if (seriesOut.size < MAX_RESULTS_PER_SECTION) {
+                            seriesOut.add(toChannelItem(plId, p))
+                        }
+                    } else if (seriesWatchedOut.size < MAX_RESULTS_PER_SECTION) {
+                        seriesWatchedOut.add(toChannelItem(plId, p))
                     }
                 }
             }
@@ -719,8 +746,13 @@ private fun searchAcrossCatalogs(
             if (p.title.contains(query, ignoreCase = true) || p.groupName.contains(query, ignoreCase = true)) {
                 if (seenMovies.add(p.streamUrl)) {
                     totalMovies++
-                    if (movieOut.size < MAX_RESULTS_PER_SECTION) {
-                        movieOut.add(toChannelItem(plId, p))
+                    val isWatched = overlayByUrl[p.streamUrl]?.isWatched == true
+                    if (!isWatched) {
+                        if (movieOut.size < MAX_RESULTS_PER_SECTION) {
+                            movieOut.add(toChannelItem(plId, p))
+                        }
+                    } else if (movieWatchedOut.size < MAX_RESULTS_PER_SECTION) {
+                        movieWatchedOut.add(toChannelItem(plId, p))
                     }
                 }
             }
@@ -742,23 +774,42 @@ private fun searchAcrossCatalogs(
             StreamContentType.SERIES -> {
                 if (seenSeries.add(ch.streamUrl)) {
                     totalSeries++
-                    if (seriesOut.size < MAX_RESULTS_PER_SECTION) seriesOut.add(ch)
+                    if (!ch.isWatched) {
+                        if (seriesOut.size < MAX_RESULTS_PER_SECTION) seriesOut.add(ch)
+                    } else if (seriesWatchedOut.size < MAX_RESULTS_PER_SECTION) {
+                        seriesWatchedOut.add(ch)
+                    }
                 }
             }
             StreamContentType.VOD -> {
                 if (!M3uParser.isLikelySeriesEpisode(ch.streamUrl, ch.title) && seenMovies.add(ch.streamUrl)) {
                     totalMovies++
-                    if (movieOut.size < MAX_RESULTS_PER_SECTION) movieOut.add(ch)
+                    if (!ch.isWatched) {
+                        if (movieOut.size < MAX_RESULTS_PER_SECTION) movieOut.add(ch)
+                    } else if (movieWatchedOut.size < MAX_RESULTS_PER_SECTION) {
+                        movieWatchedOut.add(ch)
+                    }
                 }
             }
         }
     }
 
+    val combinedSeries = if (seriesWatchedOut.isEmpty()) {
+        seriesOut
+    } else {
+        (seriesOut + seriesWatchedOut).take(MAX_RESULTS_PER_SECTION)
+    }
+    val combinedMovies = if (movieWatchedOut.isEmpty()) {
+        movieOut
+    } else {
+        (movieOut + movieWatchedOut).take(MAX_RESULTS_PER_SECTION)
+    }
+
     return GlobalSearchResults(
         query = query,
         liveItems = liveOut,
-        seriesItems = seriesOut,
-        movieItems = movieOut,
+        seriesItems = combinedSeries,
+        movieItems = combinedMovies,
         totalLiveMatches = totalLive,
         totalSeriesMatches = totalSeries,
         totalMovieMatches = totalMovies,

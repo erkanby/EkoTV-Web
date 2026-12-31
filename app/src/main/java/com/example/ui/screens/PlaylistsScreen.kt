@@ -252,8 +252,36 @@ fun PlaylistsScreen(
         }
     }
 
-    val displayedSectionItems = remember(filteredRawEntries, visibleLimit, overlayByUrl) {
-        filteredRawEntries.take(visibleLimit).map { entry ->
+    val watchedUrls = remember(overlayByUrl) {
+        overlayByUrl.values.asSequence()
+            .filter { it.isWatched }
+            .mapTo(HashSet()) { it.streamUrl }
+    }
+
+    val orderedRawEntries = remember(filteredRawEntries, selectedSection, watchedUrls) {
+        if (selectedSection == StreamContentType.LIVE || watchedUrls.isEmpty() || filteredRawEntries.size <= 1) {
+            filteredRawEntries
+        } else {
+            val unwatched = ArrayList<PlaylistRawEntry>(filteredRawEntries.size)
+            val watched = ArrayList<PlaylistRawEntry>()
+            filteredRawEntries.forEach { entry ->
+                val isWatched = when (entry) {
+                    is PlaylistRawEntry.Cloud -> entry.channel.isWatched || entry.channel.streamUrl in watchedUrls
+                    is PlaylistRawEntry.Xtream -> entry.parsed.streamUrl in watchedUrls
+                }
+                if (isWatched) watched.add(entry) else unwatched.add(entry)
+            }
+            if (watched.isEmpty()) {
+                filteredRawEntries
+            } else {
+                unwatched.addAll(watched)
+                unwatched
+            }
+        }
+    }
+
+    val displayedSectionItems = remember(orderedRawEntries, visibleLimit, overlayByUrl) {
+        orderedRawEntries.take(visibleLimit).map { entry ->
             when (entry) {
                 is PlaylistRawEntry.Cloud -> entry.channel
                 is PlaylistRawEntry.Xtream -> {
