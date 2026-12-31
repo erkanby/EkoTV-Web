@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,6 +108,7 @@ private const val BROWSE_PAGE_SIZE = 120
 private const val BROWSE_ALL_ID = "__ALL__"
 private const val GRID_KEY_PREFIX = "grow::"
 private const val DEFAULT_CAT_KEY = "__CAT_LIST__"
+private const val CATEGORY_FOCUS_SETTLE_DELAY_MS = 480L
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -144,6 +146,9 @@ fun CatalogBrowseScreen(
     }
     var focusedCategoryKey by remember(contentType) {
         mutableStateOf(selectedCategoryKey)
+    }
+    var categoryNavTick by remember(contentType) {
+        mutableIntStateOf(0)
     }
     var pendingFocusContentTick by remember(contentType) {
         mutableIntStateOf(0)
@@ -206,14 +211,6 @@ fun CatalogBrowseScreen(
         if (selectedCategoryKey != catKey) {
             selectedCategoryKey = catKey
             visibleLimit = BROWSE_PAGE_SIZE
-        }
-    }
-
-    // Debounce heavy right-pane recomposition while rapidly moving up/down across categories on TV
-    LaunchedEffect(focusedCategoryKey) {
-        if (focusedCategoryKey != selectedCategoryKey) {
-            delay(140L)
-            selectCategory(focusedCategoryKey)
         }
     }
 
@@ -815,6 +812,27 @@ fun CatalogBrowseScreen(
                         }
                 }
 
+                // Keep the right-hand content pane steady while rapidly moving up/down across categories,
+                // switching only after navigation & scrolling settle (or immediately on OK / D-pad Right).
+                LaunchedEffect(focusedCategoryKey, categoryNavTick, splitCategoryListState) {
+                    val targetKey = focusedCategoryKey
+                    val alreadyMatches = targetKey == selectedCategoryKey ||
+                        (targetKey == BROWSE_ALL_ID && selectedCategoryKey == null) ||
+                        (targetKey == null && selectedCategoryKey == BROWSE_ALL_ID)
+                    if (alreadyMatches) return@LaunchedEffect
+                    if (splitCategoryListState.isScrollInProgress) {
+                        snapshotFlow { splitCategoryListState.isScrollInProgress }.first { !it }
+                    }
+                    delay(CATEGORY_FOCUS_SETTLE_DELAY_MS)
+                    if (splitCategoryListState.isScrollInProgress) {
+                        snapshotFlow { splitCategoryListState.isScrollInProgress }.first { !it }
+                        delay(120L)
+                    }
+                    if (focusedCategoryKey == targetKey && selectedCategoryKey != targetKey) {
+                        selectCategory(targetKey)
+                    }
+                }
+
                 // When user clicks a category, immediately transfer D-pad focus into the right content grid
                 LaunchedEffect(pendingFocusContentTick, selectedCategoryKey, displayed.firstOrNull()?.id) {
                     if (pendingFocusContentTick == 0 || isOverlayOpen) return@LaunchedEffect
@@ -949,13 +967,30 @@ fun CatalogBrowseScreen(
                                             }
                                         }
                                         .onPreviewKeyEvent { event ->
-                                            if (event.type == KeyEventType.KeyDown &&
-                                                event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
-                                                navRailFocusRequester != null
-                                            ) {
-                                                runCatching { navRailFocusRequester.requestFocus() }.isSuccess
-                                            } else {
-                                                false
+                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (event.nativeKeyEvent.keyCode) {
+                                                KeyEvent.KEYCODE_DPAD_UP,
+                                                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                    categoryNavTick++
+                                                    false
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                    val alreadyAll = selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID
+                                                    if (!alreadyAll) {
+                                                        openCategoryAndFocusContent(BROWSE_ALL_ID)
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                    if (navRailFocusRequester != null) {
+                                                        runCatching { navRailFocusRequester.requestFocus() }.isSuccess
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                                else -> false
                                             }
                                         },
                                 )
@@ -992,13 +1027,29 @@ fun CatalogBrowseScreen(
                                             }
                                         }
                                         .onPreviewKeyEvent { event ->
-                                            if (event.type == KeyEventType.KeyDown &&
-                                                event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
-                                                navRailFocusRequester != null
-                                            ) {
-                                                runCatching { navRailFocusRequester.requestFocus() }.isSuccess
-                                            } else {
-                                                false
+                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (event.nativeKeyEvent.keyCode) {
+                                                KeyEvent.KEYCODE_DPAD_UP,
+                                                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                    categoryNavTick++
+                                                    false
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                    if (selectedCategoryKey != key) {
+                                                        openCategoryAndFocusContent(key)
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                    if (navRailFocusRequester != null) {
+                                                        runCatching { navRailFocusRequester.requestFocus() }.isSuccess
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                                else -> false
                                             }
                                         },
                                 )

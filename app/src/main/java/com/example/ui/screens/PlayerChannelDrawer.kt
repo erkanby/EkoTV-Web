@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +94,9 @@ import com.example.data.StreamContentType
 import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.state.PlayerLiveCategory
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+
+private const val DRAWER_CATEGORY_SETTLE_DELAY_MS = 450L
 
 private enum class DrawerFocusPane {
     CHANNELS,
@@ -116,12 +120,14 @@ internal fun PlayerCategoryChannelDrawerOverlay(
     var focusedPane by remember { mutableStateOf(DrawerFocusPane.CHANNELS) }
     var focusRequestTick by remember { mutableIntStateOf(0) }
     var browsedCategory by remember { mutableStateOf<PlayerLiveCategory?>(null) }
+    var focusedCategory by remember { mutableStateOf<PlayerLiveCategory?>(null) }
 
     LaunchedEffect(visible) {
         if (visible) {
             categoriesExpanded = false
             focusedPane = DrawerFocusPane.CHANNELS
             browsedCategory = null
+            focusedCategory = null
             focusRequestTick++
         }
     }
@@ -147,10 +153,13 @@ internal fun PlayerCategoryChannelDrawerOverlay(
     val activeCategoryTitle = browsedCategory?.name
         ?: currentChannel.groupName.ifBlank { stringResource(R.string.channel_drawer_title) }
 
-    val activeCategoryIdx = remember(activeCategoryId, activeCategoryTitle, categories) {
+    val highlightedCategoryId = focusedCategory?.id ?: activeCategoryId
+    val highlightedCategoryTitle = focusedCategory?.name ?: activeCategoryTitle
+
+    val activeCategoryIdx = remember(highlightedCategoryId, highlightedCategoryTitle, categories) {
         categories.indexOfFirst { cat ->
-            (activeCategoryId.isNotBlank() && cat.id == activeCategoryId) ||
-                (activeCategoryTitle.isNotBlank() && cat.name.equals(activeCategoryTitle, ignoreCase = true))
+            (highlightedCategoryId.isNotBlank() && cat.id == highlightedCategoryId) ||
+                (highlightedCategoryTitle.isNotBlank() && cat.name.equals(highlightedCategoryTitle, ignoreCase = true))
         }.let { if (it >= 0) it else 0 }
     }
 
@@ -262,11 +271,17 @@ internal fun PlayerCategoryChannelDrawerOverlay(
                                 activeCatIndex = activeCategoryIdx,
                                 fadeColor = drawerBgTop,
                                 onCategoryFocused = { focusedCat ->
-                                    if (browsedCategory?.id != focusedCat.id) {
-                                        browsedCategory = focusedCat
+                                    if (focusedCategory?.id != focusedCat.id) {
+                                        focusedCategory = focusedCat
+                                    }
+                                },
+                                onCategorySettled = { settledCat ->
+                                    if (browsedCategory?.id != settledCat.id) {
+                                        browsedCategory = settledCat
                                     }
                                 },
                                 onEnterCategoryChannels = { selectedCat ->
+                                    focusedCategory = selectedCat
                                     browsedCategory = selectedCat
                                     focusedPane = DrawerFocusPane.CHANNELS
                                     focusRequestTick++
@@ -534,11 +549,30 @@ private fun PlayerDrawerCategoriesColumn(
     activeCatIndex: Int,
     fadeColor: Color,
     onCategoryFocused: (PlayerLiveCategory) -> Unit,
+    onCategorySettled: (PlayerLiveCategory) -> Unit,
     onEnterCategoryChannels: (PlayerLiveCategory) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
     val rowRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+    var pendingCategory by remember { mutableStateOf<PlayerLiveCategory?>(null) }
+    var navTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(active, pendingCategory, navTick, listState) {
+        val target = pendingCategory ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        if (listState.isScrollInProgress) {
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+        }
+        delay(DRAWER_CATEGORY_SETTLE_DELAY_MS)
+        if (listState.isScrollInProgress) {
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            delay(100L)
+        }
+        if (pendingCategory?.id == target.id) {
+            onCategorySettled(target)
+        }
+    }
 
     LaunchedEffect(active, focusTick, categories.size) {
         if (!active || categories.isEmpty()) return@LaunchedEffect
@@ -610,8 +644,15 @@ private fun PlayerDrawerCategoriesColumn(
                             category = category,
                             isActive = isActive,
                             rowFocusRequester = rowRequester,
-                            onFocused = { onCategoryFocused(category) },
-                            onEnterChannels = { onEnterCategoryChannels(category) },
+                            onFocused = {
+                                pendingCategory = category
+                                onCategoryFocused(category)
+                            },
+                            onVerticalNavKey = { navTick++ },
+                            onEnterChannels = {
+                                pendingCategory = category
+                                onEnterCategoryChannels(category)
+                            },
                         )
                     }
                 }
@@ -640,6 +681,7 @@ private fun PlayerDrawerCategoryRow(
     isActive: Boolean,
     rowFocusRequester: FocusRequester,
     onFocused: () -> Unit,
+    onVerticalNavKey: () -> Unit,
     onEnterChannels: () -> Unit,
 ) {
     val shape = RoundedCornerShape(11.dp)
@@ -682,6 +724,11 @@ private fun PlayerDrawerCategoryRow(
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        onVerticalNavKey()
+                        false
+                    }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         onEnterChannels()
                         true
