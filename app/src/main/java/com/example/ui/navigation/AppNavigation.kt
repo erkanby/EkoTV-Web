@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,9 +107,12 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -558,6 +562,7 @@ private fun AuthenticatedAppShell(
 
                                 AppTab.HOME.name -> HomeScreen(
                                     channelsState = channelsState,
+                                    xtreamCatalogs = xtreamCatalogs,
                                     liveStreamUrls = liveStreamUrls,
                                     liveArchiveDays = liveArchiveDays,
                                     isCatalogSyncing = catalogLoadingIds.any { it !in xtreamCatalogs },
@@ -896,70 +901,160 @@ private fun ExitAppConfirmDialog(
         runCatching { cancelFocusRequester.requestFocus() }
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = TiviMatePanelBg,
-        shape = RoundedCornerShape(8.dp),
-        icon = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
-                contentDescription = null,
-                tint = TiviMateFocusAccent,
-                modifier = Modifier.size(26.dp),
-            )
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.exit_confirm_title),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.exit_confirm_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.80f),
-            )
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, TiviMateDivider),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 356.dp)
+                .padding(horizontal = 20.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF151F2B),
+            shadowElevation = 20.dp,
+            border = BorderStroke(1.dp, Color(0xFF283A4E)),
+        ) {
+            Column(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .focusRequester(cancelFocusRequester)
-                    .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
-                    .testTag("exit_dialog_cancel"),
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF2A1920)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                        contentDescription = null,
+                        tint = Color(0xFFF27681),
+                        modifier = Modifier.size(23.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
                 Text(
-                    text = stringResource(R.string.cancel_action),
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
+                    text = stringResource(R.string.exit_confirm_title),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = Color(0xFFF1F5FA),
+                    textAlign = TextAlign.Center,
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                Text(
+                    text = stringResource(R.string.exit_confirm_message),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    ),
+                    color = Color(0xFF96AAC0),
+                    textAlign = TextAlign.Center,
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ExitDialogActionButton(
+                        label = stringResource(R.string.cancel_action),
+                        destructive = false,
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(cancelFocusRequester)
+                            .testTag("exit_dialog_cancel"),
+                    )
+                    ExitDialogActionButton(
+                        label = stringResource(R.string.exit_confirm_action),
+                        destructive = true,
+                        onClick = onConfirmExit,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("exit_dialog_confirm"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExitDialogActionButton(
+    label: String,
+    destructive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(9.dp)
+    val bgColor = when {
+        isFocused && destructive -> Color(0xFFE55362)
+        isFocused -> TiviMateHighlightBar
+        destructive -> Color(0xFF2B1820)
+        else -> Color(0xFF1F2C3B)
+    }
+    val borderColor = when {
+        isFocused && destructive -> Color(0xFFFFA3AC)
+        isFocused -> TiviMateHighlightBar
+        destructive -> Color(0xFF5A2A34)
+        else -> Color(0xFF314459)
+    }
+    val fgColor = when {
+        isFocused && destructive -> Color.White
+        isFocused -> TiviMateHighlightContent
+        destructive -> Color(0xFFF58A94)
+        else -> Color(0xFFDDE7F2)
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = bgColor,
+        border = BorderStroke(if (isFocused) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .height(48.dp)
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            if (destructive) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                    contentDescription = null,
+                    tint = fgColor,
+                    modifier = Modifier.size(16.dp),
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirmExit,
-                shape = RoundedCornerShape(4.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = TiviMateFocusAccent,
-                    contentColor = Color.White,
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = if (isFocused || destructive) FontWeight.SemiBold else FontWeight.Medium,
                 ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
-                    .testTag("exit_dialog_confirm"),
-            ) {
-                Text(
-                    text = stringResource(R.string.exit_confirm_action),
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        },
-    )
+                color = fgColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /**

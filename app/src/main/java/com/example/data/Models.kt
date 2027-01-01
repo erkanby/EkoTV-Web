@@ -204,7 +204,6 @@ data class ParsedChannel(
     val tvArchive: Boolean = false,
     val tvArchiveDuration: Int = 0,
     val epgChannelId: String = "",
-    val addedAtEpochSec: Long = 0L,
 )
 
 data class XtreamCategory(

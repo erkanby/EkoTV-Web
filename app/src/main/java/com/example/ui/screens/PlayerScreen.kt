@@ -71,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -431,7 +432,17 @@ fun PlayerScreen(
         DefaultBandwidthMeter.Builder(context).build()
     }
 
-    val exoPlayer = remember(context, trackSelector, bandwidthMeter, isTv) {
+    // Keep one persistent ExoPlayer for Live TV channel zapping & docked mini-player continuity,
+    // but allocate a pristine ExoPlayer + hardware MediaCodec + AudioSink for each VOD/episode URL
+    // so switching to the next episode never inherits stale decoder DPB frames or audio-clock jitter.
+    val decoderSessionKey = if (isLiveChannel && activeCatchUp == null) {
+        "live_session"
+    } else {
+        "vod_session::$activePlaybackUrl"
+    }
+    var hasPreparedPriorVodSession by remember { mutableStateOf(false) }
+
+    val exoPlayer = remember(context, trackSelector, bandwidthMeter, isTv, decoderSessionKey) {
         // Safe passthrough for 1ch/2ch/non-PCM16, constant-power downmix for 3..8ch (5.1/7.1) -> 2ch stereo PCM.
         val stereoDownmixProcessor = SafeStereoDownmixAudioProcessor()
 
@@ -714,12 +725,13 @@ fun PlayerScreen(
     fun openFreshStream(targetUrl: String, vodResumeMs: Long = 0L) {
         val isCatchUp = currentActiveCatchUp != null
         val isVod = currentChannel.parsedType == StreamContentType.VOD && !isCatchUp
+        exoPlayer.playWhenReady = false
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
-        exoPlayer.setMediaItem(MediaItem.fromUri(targetUrl))
+        exoPlayer.setMediaItem(MediaItem.fromUri(targetUrl), /* resetPosition = */ true)
         if (isVod && vodResumeMs > 3_000L) {
             exoPlayer.seekTo(vodResumeMs)
-        } else if (isCatchUp) {
+        } else {
             exoPlayer.seekTo(0L)
         }
         exoPlayer.prepare()
@@ -795,8 +807,8 @@ fun PlayerScreen(
         }
     }
 
-    // Prepare media item when channel or active catch-up URL changes
-    LaunchedEffect(channel.id, activePlaybackUrl) {
+    // Prepare media item when player session, channel, or active catch-up URL changes
+    LaunchedEffect(exoPlayer, channel.id, activePlaybackUrl) {
         cancelPendingReconnect()
         useAlternateLiveUrl = false
         reconnectAttempt = 0
@@ -815,6 +827,7 @@ fun PlayerScreen(
         subtitlesDisabled = true
         trackSelector.setParameters(
             trackSelector.buildUponParameters()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         )
@@ -825,12 +838,22 @@ fun PlayerScreen(
         if (!isSeekable) {
             speedIndex = 0
             exoPlayer.setPlaybackSpeed(1f)
+        } else {
+            exoPlayer.setPlaybackSpeed(currentSpeed)
         }
         resumedOnceForId = channel.id
         val initialResumeMs = if (channel.parsedType == StreamContentType.VOD && !isCatchUp && autoResume && channel.positionMs > 3_000L) {
             channel.positionMs
         } else {
             0L
+        }
+        // When switching between episodes/VOD items, give Android TV's hardware decoder pool a brief
+        // window to finish releasing the previous MediaCodec slot before preparing the new episode.
+        if (isSeekable) {
+            if (hasPreparedPriorVodSession) {
+                delay(70L)
+            }
+            hasPreparedPriorVodSession = true
         }
         openFreshStream(activePlaybackUrl, vodResumeMs = initialResumeMs)
     }
@@ -1191,9 +1214,6 @@ fun PlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
-        val window = activity?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
         onDispose {
             cancelPendingReconnect()
             if (networkCallbackRegistered) {
@@ -1201,7 +1221,17 @@ fun PlayerScreen(
             }
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
+            exoPlayer.stop()
+            exoPlayer.clearVideoSurface()
             exoPlayer.release()
+        }
+    }
+
+    // Restore window flags, brightness, system bars & orientation only when PlayerScreen actually closes
+    DisposableEffect(activity) {
+        val window = activity?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window?.let {
                 val attrs = it.attributes
@@ -1551,33 +1581,36 @@ fun PlayerScreen(
                     } else {
                         Modifier.fillMaxSize()
                     }
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = false
-                                keepScreenOn = true
-                                isClickable = false
-                                isFocusable = false
-                                layoutParams = FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                )
-                                resizeMode = currentAspect.resizeMode
-                            }
-                        },
-                        update = { view ->
-                            view.player = exoPlayer
-                            view.keepScreenOn = true
-                            view.isClickable = false
-                            view.isFocusable = false
-                            view.resizeMode = currentAspect.resizeMode
-                        },
-                        onRelease = { view ->
-                            view.player = null
-                        },
-                        modifier = videoModifier,
-                    )
+                    key(decoderSessionKey) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    player = exoPlayer
+                                    useController = false
+                                    keepScreenOn = true
+                                    isClickable = false
+                                    isFocusable = false
+                                    layoutParams = FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    )
+                                    resizeMode = currentAspect.resizeMode
+                                }
+                            },
+                            update = { view ->
+                                if (view.player !== exoPlayer) {
+                                    view.player = exoPlayer
+                                }
+                                if (view.resizeMode != currentAspect.resizeMode) {
+                                    view.resizeMode = currentAspect.resizeMode
+                                }
+                            },
+                            onRelease = { view ->
+                                view.player = null
+                            },
+                            modifier = videoModifier,
+                        )
+                    }
                 }
 
                 // Stable state references so pointerInput(Unit) NEVER restarts on timer ticks

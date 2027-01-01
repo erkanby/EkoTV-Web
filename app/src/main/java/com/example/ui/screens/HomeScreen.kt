@@ -62,6 +62,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import android.graphics.Bitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -72,11 +74,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Size
 import com.example.R
 import com.example.data.ChannelItem
 import com.example.data.PlaybackSyncState
 import com.example.data.StreamContentType
 import com.example.data.UiState
+import com.example.data.XtreamCatalog
 import com.example.ui.components.ChannelLogo
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.FormatUtils
@@ -86,6 +91,7 @@ import com.example.ui.components.PosterThumbnail
 import com.example.ui.components.StreamTypeBadge
 import com.example.ui.components.TiviMateTopHeaderBar
 import com.example.ui.components.tvAwareClickable
+import com.example.ui.components.upgradeArtworkUrl
 import com.example.ui.theme.TiviMateDivider
 import com.example.ui.theme.TiviMateFocusAccent
 import com.example.ui.theme.TiviMateHighlightBar
@@ -99,23 +105,29 @@ private val SERIES_PREFIX_REGEX = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-private fun extractSeriesGroupKey(channel: ChannelItem): String {
-    val rawTitle = channel.title.trim()
-    val extracted = SERIES_PREFIX_REGEX.matchEntire(rawTitle)
+private fun normalizeSeriesTitleKey(rawTitle: String): String {
+    val trimmed = rawTitle.trim()
+    val extracted = SERIES_PREFIX_REGEX.matchEntire(trimmed)
         ?.groupValues
         ?.getOrNull(1)
         ?.trim()
         ?.trimEnd('•', '-', '–', '—', ':', '|', ' ')
         .orEmpty()
-    val baseTitle = extracted.ifBlank { rawTitle }
+    val baseTitle = extracted.ifBlank { trimmed }
         .lowercase()
         .replace(Regex("""\s+"""), " ")
-    return if (baseTitle.isNotBlank()) "series:$baseTitle" else "id:${channel.id}"
+    return if (baseTitle.isNotBlank()) "series:$baseTitle" else ""
+}
+
+private fun extractSeriesGroupKey(channel: ChannelItem): String {
+    val normalized = normalizeSeriesTitleKey(channel.title)
+    return normalized.ifBlank { "id:${channel.id}" }
 }
 
 @Composable
 fun HomeScreen(
     channelsState: UiState<List<ChannelItem>>,
+    xtreamCatalogs: Map<String, XtreamCatalog> = emptyMap(),
     liveStreamUrls: Set<String>,
     liveArchiveDays: Map<String, Int> = emptyMap(),
     isCatalogSyncing: Boolean,
@@ -173,33 +185,74 @@ fun HomeScreen(
                 )
             }
     }
-    val recentSeries = remember(watchedSorted, isLiveChannel) {
+    // Resolve original high-resolution catalog posters so watched episodes & movies on HomeScreen
+    // always display crisp original artwork instead of low-res landscape episode thumbnails.
+    val seriesPosterByKey = remember(xtreamCatalogs) {
+        buildMap<String, String> {
+            xtreamCatalogs.values.forEach { catalog ->
+                catalog.seriesItems.forEach { item ->
+                    if (item.logoUrl.isNotBlank()) {
+                        val key = normalizeSeriesTitleKey(item.title)
+                        if (key.isNotBlank()) putIfAbsent(key, item.logoUrl)
+                    }
+                }
+            }
+        }
+    }
+    val vodPosterByUrl = remember(xtreamCatalogs) {
+        buildMap<String, String> {
+            xtreamCatalogs.values.forEach { catalog ->
+                catalog.vodItems.forEach { item ->
+                    if (item.logoUrl.isNotBlank()) {
+                        putIfAbsent(item.streamUrl, item.logoUrl)
+                    }
+                }
+            }
+        }
+    }
+
+    val recentSeries = remember(watchedSorted, isLiveChannel, seriesPosterByKey) {
         val matching = watchedSorted
             .filter { ch ->
                 !isLiveChannel(ch) &&
                     (ch.parsedType == StreamContentType.SERIES || EPISODE_TITLE_REGEX.containsMatchIn(ch.title))
             }
             .distinctBy { extractSeriesGroupKey(it) }
+            .map { ch ->
+                val originalPoster = seriesPosterByKey[extractSeriesGroupKey(ch)]
+                if (!originalPoster.isNullOrBlank()) ch.copy(logoUrl = originalPoster) else ch
+            }
         val (unwatched, watched) = matching.partition { !it.isWatched }
         (unwatched + watched).take(12)
     }
-    val recentMovies = remember(watchedSorted, isLiveChannel) {
+    val recentMovies = remember(watchedSorted, isLiveChannel, vodPosterByUrl) {
         val matching = watchedSorted
             .filter { ch ->
                 !isLiveChannel(ch) &&
                     ch.parsedType == StreamContentType.VOD &&
                     !EPISODE_TITLE_REGEX.containsMatchIn(ch.title)
             }
+            .map { ch ->
+                val originalPoster = vodPosterByUrl[ch.streamUrl]
+                if (!originalPoster.isNullOrBlank()) ch.copy(logoUrl = originalPoster) else ch
+            }
         val (unwatched, watched) = matching.partition { !it.isWatched }
         (unwatched + watched).take(12)
     }
 
-    val resumableSyncState = remember(syncState, liveStreamUrls) {
+    val resumableSyncState = remember(syncState, liveStreamUrls, seriesPosterByKey, vodPosterByUrl) {
         syncState?.takeUnless { state ->
             state.parsedType == StreamContentType.LIVE ||
                 state.isWatched ||
                 state.streamUrl in liveStreamUrls ||
                 state.streamUrl.contains("/live/", ignoreCase = true)
+        }?.let { state ->
+            val originalPoster = if (state.parsedType == StreamContentType.SERIES || EPISODE_TITLE_REGEX.containsMatchIn(state.channelTitle)) {
+                seriesPosterByKey[normalizeSeriesTitleKey(state.channelTitle)]
+            } else {
+                vodPosterByUrl[state.streamUrl]
+            }
+            if (!originalPoster.isNullOrBlank()) state.copy(logoUrl = originalPoster) else state
         }
     }
 
@@ -363,6 +416,7 @@ fun HomeScreen(
                                 onClick = { onSelectChannel(item) },
                                 onToggleFavorite = { onToggleFavorite(item) },
                                 onLongClick = { pendingRemoveTarget = item to false },
+                                highQualityPoster = true,
                                 modifier = Modifier.width(posterWidth),
                             )
                         }
@@ -387,6 +441,7 @@ fun HomeScreen(
                                 onClick = { onSelectChannel(item) },
                                 onToggleFavorite = { onToggleFavorite(item) },
                                 onLongClick = { pendingRemoveTarget = item to false },
+                                highQualityPoster = true,
                                 modifier = Modifier.width(posterWidth),
                             )
                         }
@@ -696,6 +751,17 @@ private fun ContinueWatchingHeroCard(
     val isPoster = syncState.parsedType == StreamContentType.VOD || syncState.parsedType == StreamContentType.SERIES
     var isFocused by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val resolvedHeroUrl = remember(syncState.logoUrl) { upgradeArtworkUrl(syncState.logoUrl) }
+    val heroBackdropRequest = remember(context, resolvedHeroUrl) {
+        ImageRequest.Builder(context)
+            .data(resolvedHeroUrl.ifBlank { R.drawable.img_stream_banner_1798105544246 })
+            .size(Size.ORIGINAL)
+            .bitmapConfig(Bitmap.Config.ARGB_8888)
+            .crossfade(false)
+            .build()
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -718,7 +784,7 @@ private fun ContinueWatchingHeroCard(
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             AsyncImage(
-                model = syncState.logoUrl.ifBlank { R.drawable.img_stream_banner_1798105544246 },
+                model = heroBackdropRequest,
                 contentDescription = null,
                 placeholder = bannerPreview,
                 error = painterResource(R.drawable.img_stream_banner_1798105544246),
@@ -732,7 +798,7 @@ private fun ContinueWatchingHeroCard(
                         Brush.horizontalGradient(
                             colors = listOf(
                                 Color(0xFF0B1119).copy(alpha = 0.96f),
-                                Color(0xFF0E141C).copy(alpha = 0.80f),
+                                Color(0xFF0E141C).copy(alpha = 0.84f),
                             )
                         )
                     )
@@ -772,16 +838,17 @@ private fun ContinueWatchingHeroCard(
                     if (isPoster) {
                         PosterThumbnail(
                             title = syncState.channelTitle,
-                            posterUrl = syncState.logoUrl,
-                            cornerRadius = 4.dp,
+                            posterUrl = resolvedHeroUrl,
+                            cornerRadius = 5.dp,
+                            highQuality = true,
                             modifier = Modifier
-                                .width(52.dp)
-                                .height(76.dp),
+                                .width(64.dp)
+                                .height(96.dp),
                         )
                     } else {
                         ChannelLogo(
                             title = syncState.channelTitle,
-                            logoUrl = syncState.logoUrl,
+                            logoUrl = resolvedHeroUrl,
                             size = 34.dp,
                         )
                     }

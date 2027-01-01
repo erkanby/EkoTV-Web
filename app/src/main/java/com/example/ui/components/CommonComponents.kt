@@ -88,6 +88,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Size
 import com.example.R
 import com.example.data.ChannelItem
 import com.example.data.StreamContentType
@@ -173,22 +174,41 @@ fun ChannelLogo(
     }
 }
 
+private val TMDB_LOW_RES_REGEX = Regex(
+    """(https?://image\.tmdb\.org/t/p/)(?:w92|w154|w185|w300|w342)(/)""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun upgradeArtworkUrl(url: String): String {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return ""
+    return TMDB_LOW_RES_REGEX.replace(trimmed, "$1w780$2")
+}
+
 @Composable
 fun PosterThumbnail(
     title: String,
     posterUrl: String,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
+    highQuality: Boolean = false,
 ) {
     val pair = posterGradientPair(title)
     val shape = RoundedCornerShape(cornerRadius)
     val context = LocalContext.current
-    val request = remember(context, posterUrl) {
-        if (posterUrl.isBlank()) null else {
+    val resolvedUrl = remember(posterUrl) { upgradeArtworkUrl(posterUrl) }
+    val request = remember(context, resolvedUrl, highQuality) {
+        if (resolvedUrl.isBlank()) null else {
             ImageRequest.Builder(context)
-                .data(posterUrl)
-                .size(280, 420)
-                .bitmapConfig(Bitmap.Config.RGB_565)
+                .data(resolvedUrl)
+                .apply {
+                    if (highQuality) {
+                        size(Size.ORIGINAL)
+                    } else {
+                        size(480, 720)
+                    }
+                }
+                .bitmapConfig(Bitmap.Config.ARGB_8888)
                 .crossfade(false)
                 .build()
         }
@@ -586,6 +606,7 @@ fun PosterMediaCard(
     onLongClick: (() -> Unit)? = null,
     onFocused: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
+    highQualityPoster: Boolean = false,
 ) {
     val posterShape = RoundedCornerShape(8.dp)
     val latestOnFocused by rememberUpdatedState(onFocused)
@@ -658,6 +679,7 @@ fun PosterMediaCard(
                 title = channel.title,
                 posterUrl = channel.logoUrl,
                 cornerRadius = 8.dp,
+                highQuality = highQualityPoster,
                 modifier = Modifier.fillMaxSize(),
             )
 

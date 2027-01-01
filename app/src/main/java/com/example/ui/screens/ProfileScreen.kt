@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
@@ -32,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -558,43 +561,92 @@ private fun TiviMateActionSettingsRow(
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val bgColor = if (isFocused) TiviMateHighlightBar else TiviMatePanelBg
-    val accent = if (destructive) MaterialTheme.colorScheme.error else Color(0xFFE8F0F8)
-    val primaryInk = if (isFocused) TiviMateHighlightContent else accent
-    val secondaryInk = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else Color(0xFF8EA1B7)
+    val shape = RoundedCornerShape(10.dp)
+    val bgColor = when {
+        isFocused && destructive -> Color(0xFFD94A5A)
+        isFocused -> TiviMateHighlightBar
+        destructive -> Color(0xFF1F161D)
+        else -> TiviMatePanelBg
+    }
+    val borderColor = when {
+        isFocused && destructive -> Color(0xFFFF9CA6)
+        isFocused -> TiviMateHighlightBar
+        destructive -> Color(0xFF4F252F)
+        else -> TiviMateDivider
+    }
+    val iconBadgeBg = when {
+        isFocused && destructive -> Color.White.copy(alpha = 0.18f)
+        isFocused -> TiviMateHighlightContent.copy(alpha = 0.12f)
+        destructive -> Color(0xFF331A22)
+        else -> TiviMateRowBg
+    }
+    val primaryInk = when {
+        isFocused && destructive -> Color.White
+        isFocused -> TiviMateHighlightContent
+        destructive -> Color(0xFFF68B95)
+        else -> Color(0xFFE8F0F8)
+    }
+    val secondaryInk = when {
+        isFocused && destructive -> Color.White.copy(alpha = 0.82f)
+        isFocused -> TiviMateHighlightContent.copy(alpha = 0.72f)
+        destructive -> Color(0xFFA98C95)
+        else -> Color(0xFF8EA1B7)
+    }
 
-    Row(
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = bgColor,
+        border = BorderStroke(if (isFocused) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .background(bgColor)
             .onFocusChanged { state ->
                 val next = state.isFocused || state.hasFocus
                 if (isFocused != next) isFocused = next
-            }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            },
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = primaryInk,
-            modifier = Modifier.size(20.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
-                ),
-                color = primaryInk,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryInk,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(iconBadgeBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = primaryInk,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = primaryInk,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = primaryInk.copy(alpha = 0.75f),
+                modifier = Modifier.size(20.dp),
             )
         }
     }

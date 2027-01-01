@@ -519,7 +519,6 @@ object XtreamClient {
                         plot = plot,
                         externalId = id,
                         categoryId = resolvedCatId,
-                        addedAtEpochSec = parseAddedEpochSec(added),
                     )
                 )
             }
@@ -563,7 +562,6 @@ object XtreamClient {
                 var rating5 = ""
                 var releaseDate = ""
                 var lastModified = ""
-                var added = ""
                 var plot = ""
                 reader.beginObject()
                 while (reader.hasNext()) {
@@ -587,7 +585,6 @@ object XtreamClient {
                             if (releaseDate.isBlank() && v.isNotBlank()) releaseDate = v
                         }
                         "last_modified" -> lastModified = readScalarAsString(reader)
-                        "added" -> added = readScalarAsString(reader)
                         "plot" -> plot = readScalarAsString(reader).trim().take(MAX_PLOT_LEN)
                         else -> reader.skipValue()
                     }
@@ -609,10 +606,6 @@ object XtreamClient {
                 }
                 val title = name.ifBlank { "Dizi $seriesId" }
                 counts[resolvedCatId] = (counts[resolvedCatId] ?: 0) + 1
-                val addedEpochSec = maxOf(
-                    parseAddedEpochSec(lastModified),
-                    parseAddedEpochSec(added),
-                )
                 list.add(
                     ParsedChannel(
                         title = title,
@@ -625,7 +618,6 @@ object XtreamClient {
                         plot = plot,
                         externalId = seriesId,
                         categoryId = resolvedCatId,
-                        addedAtEpochSec = addedEpochSec,
                     )
                 )
             }
@@ -637,27 +629,6 @@ object XtreamClient {
             emptyList()
         }
         return items to buildOrderedCategories(catMap, counts)
-    }
-
-    private fun parseAddedEpochSec(raw: String): Long {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return 0L
-        val numeric = trimmed.toLongOrNull()
-        if (numeric != null && numeric > 0L) {
-            return if (numeric > 10_000_000_000L) numeric / 1000L else numeric
-        }
-        val dateFormats = arrayOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd")
-        for (pattern in dateFormats) {
-            val parsed = runCatching {
-                java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
-                }.parse(trimmed)?.time
-            }.getOrNull()
-            if (parsed != null && parsed > 0L) {
-                return parsed / 1000L
-            }
-        }
-        return 0L
     }
 
     private fun buildOrderedCategories(
