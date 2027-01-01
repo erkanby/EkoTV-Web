@@ -715,9 +715,19 @@ fun PlayerScreen(
         // Live TV channels (including catch-up playback on them) are never saved as VOD movies
         val isVodChannel = currentChannel.parsedType == StreamContentType.VOD
         val dur = if (isVodChannel) {
-            exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
+            exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                ?: durationMs.takeIf { it > 0L }
+                ?: currentChannel.durationMs
         } else 0L
-        val pos = if (isVodChannel) exoPlayer.currentPosition.coerceAtLeast(0L) else 0L
+        val pos = if (isVodChannel) {
+            val rawPlayerPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            when {
+                rawPlayerPos > 1_500L -> rawPlayerPos
+                positionMs > 1_500L -> positionMs
+                exoPlayer.playbackState == Player.STATE_READY -> rawPlayerPos
+                else -> currentChannel.positionMs.coerceAtLeast(0L)
+            }
+        } else 0L
         currentSaveCallback(currentChannel, pos, dur, isVodChannel) { ok ->
             onDone(ok)
         }
@@ -726,15 +736,11 @@ fun PlayerScreen(
     fun openFreshStream(targetUrl: String, vodResumeMs: Long = 0L) {
         val isCatchUp = currentActiveCatchUp != null
         val isVod = currentChannel.parsedType == StreamContentType.VOD && !isCatchUp
+        val startPositionMs = if (isVod && vodResumeMs > 1_500L) vodResumeMs else 0L
         exoPlayer.playWhenReady = false
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
-        exoPlayer.setMediaItem(MediaItem.fromUri(targetUrl), /* resetPosition = */ true)
-        if (isVod && vodResumeMs > 3_000L) {
-            exoPlayer.seekTo(vodResumeMs)
-        } else {
-            exoPlayer.seekTo(0L)
-        }
+        exoPlayer.setMediaItem(MediaItem.fromUri(targetUrl), startPositionMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }
@@ -842,11 +848,17 @@ fun PlayerScreen(
         } else {
             exoPlayer.setPlaybackSpeed(currentSpeed)
         }
-        resumedOnceForId = channel.id
-        val initialResumeMs = if (channel.parsedType == StreamContentType.VOD && !isCatchUp && autoResume && channel.positionMs > 3_000L) {
+        resumedOnceForId = ""
+        val initialResumeMs = if (channel.parsedType == StreamContentType.VOD && !isCatchUp && autoResume && channel.positionMs > 1_500L) {
             channel.positionMs
         } else {
             0L
+        }
+        if (initialResumeMs > 1_500L) {
+            positionMs = initialResumeMs
+        }
+        if (channel.durationMs > 0L && isSeekable) {
+            durationMs = channel.durationMs
         }
         // When switching between episodes/VOD items, give Android TV's hardware decoder pool a brief
         // window to finish releasing the previous MediaCodec slot before preparing the new episode.
@@ -1045,9 +1057,13 @@ fun PlayerScreen(
                         val dur = exoPlayer.duration
                         if (dur != C.TIME_UNSET && dur > 0L) {
                             durationMs = dur
-                            if (!isCatchUp && isVodChannel && autoResume && resumedOnceForId != currentChannel.id && currentChannel.positionMs > 3_000L) {
+                            if (!isCatchUp && isVodChannel && autoResume && resumedOnceForId != currentChannel.id && currentChannel.positionMs > 1_500L) {
                                 resumedOnceForId = currentChannel.id
-                                exoPlayer.seekTo(currentChannel.positionMs.coerceAtMost((dur - 2_000L).coerceAtLeast(0L)))
+                                val targetSeek = currentChannel.positionMs.coerceAtMost((dur - 2_000L).coerceAtLeast(0L))
+                                if (exoPlayer.currentPosition + 2_000L < targetSeek) {
+                                    exoPlayer.seekTo(targetSeek)
+                                    positionMs = targetSeek
+                                }
                             }
                         }
                         if (cu != null &&
@@ -1892,6 +1908,44 @@ fun PlayerScreen(
                                 else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                             ),
                     ) {
+                        val nowEpgMs = if (liveWindowNowMs > 0L) liveWindowNowMs else System.currentTimeMillis()
+                        val epgPrograms = (epgState as? UiState.Success)?.data.orEmpty()
+                        val currentEpgProgram = remember(epgPrograms, nowEpgMs / 30_000L) {
+                            epgPrograms.firstOrNull { it.isCurrentlyAiring(nowEpgMs) }
+                        }
+                        val nextEpgProgram = remember(epgPrograms, currentEpgProgram, nowEpgMs / 30_000L) {
+                            if (currentEpgProgram != null) {
+                                epgPrograms.firstOrNull { it.startTimestampMs >= currentEpgProgram.stopTimestampMs }
+                            } else {
+                                epgPrograms.firstOrNull { it.isFuture(nowEpgMs) }
+                            }
+                        }
+                        val finishTimeText = remember(
+                            nowEpgMs / 15_000L,
+                            isSeekableVod,
+                            effectiveVodDurationMs,
+                            positionMs / 15_000L,
+                            isDraggingSlider,
+                            sliderPreviewMs / 15_000L,
+                            currentSpeed,
+                            currentEpgProgram?.stopTimestampMs,
+                        ) {
+                            when {
+                                isSeekableVod && effectiveVodDurationMs > 0L -> {
+                                    val curPos = (if (isDraggingSlider) sliderPreviewMs else positionMs)
+                                        .coerceIn(0L, effectiveVodDurationMs)
+                                    val remainingContentMs = (effectiveVodDurationMs - curPos).coerceAtLeast(0L)
+                                    val speed = currentSpeed.coerceAtLeast(0.5f)
+                                    val remainingWallMs = (remainingContentMs / speed).toLong()
+                                    FormatUtils.formatEpgTime(nowEpgMs + remainingWallMs)
+                                }
+                                currentEpgProgram != null && currentEpgProgram.stopTimestampMs > nowEpgMs -> {
+                                    FormatUtils.formatEpgTime(currentEpgProgram.stopTimestampMs)
+                                }
+                                else -> null
+                            }
+                        }
+
                         // Top Glassmorphic Header
                         PlayerTopHeader(
                             channel = channel,
@@ -1901,6 +1955,8 @@ fun PlayerScreen(
                             activeCatchUp = activeCatchUp,
                             isDockedSplitMode = showDockedEpgLayout,
                             isTv = isTv,
+                            nowClockMs = nowEpgMs,
+                            finishTimeText = finishTimeText,
                             onBack = minimizePlayerAction,
                             onToggleFavorite = {
                                 interactionTick++
@@ -1933,19 +1989,6 @@ fun PlayerScreen(
 
                         // Authentic TiviMate v5.x OSD: Video center stays 100% clean & unobstructed!
                         // All channel info, EPG current/next show, timeline & transport controls live in the bottom bar.
-                        val nowEpgMs = if (liveWindowNowMs > 0L) liveWindowNowMs else System.currentTimeMillis()
-                        val epgPrograms = (epgState as? UiState.Success)?.data.orEmpty()
-                        val currentEpgProgram = remember(epgPrograms, nowEpgMs / 30_000L) {
-                            epgPrograms.firstOrNull { it.isCurrentlyAiring(nowEpgMs) }
-                        }
-                        val nextEpgProgram = remember(epgPrograms, currentEpgProgram, nowEpgMs / 30_000L) {
-                            if (currentEpgProgram != null) {
-                                epgPrograms.firstOrNull { it.startTimestampMs >= currentEpgProgram.stopTimestampMs }
-                            } else {
-                                epgPrograms.firstOrNull { it.isFuture(nowEpgMs) }
-                            }
-                        }
-
                         val langLabel = activeAudioLabel
                             ?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.track_language_button)

@@ -19,6 +19,7 @@ import com.example.data.UserPreferences
 import com.example.data.VodDetailInfo
 import com.example.data.XtreamCatalog
 import com.example.data.XtreamCategory
+import com.example.data.isVodWatched
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -254,6 +255,9 @@ class IptvViewModel(
 
     private val browseScrollStates = mutableMapOf<StreamContentType, BrowseScrollState>()
     private var playlistScrollState = PlaylistScrollState()
+    // Instant in-memory per-stream progress cache so switching episodes and returning immediately
+    // resumes at the exact last timestamp without waiting for Firestore round-trips.
+    private val localVodProgressCache = mutableMapOf<String, Pair<Long, Long>>()
 
     fun getBrowseScrollState(contentType: StreamContentType): BrowseScrollState =
         browseScrollStates[contentType] ?: BrowseScrollState()
@@ -1092,26 +1096,15 @@ class IptvViewModel(
         }
         val currentList = (channelsState.value as? UiState.Success)?.data.orEmpty()
         val matched = currentList.firstOrNull { it.id == channel.id || it.streamUrl == channel.streamUrl }
-        val latestSync = syncState.value
         val candidate = matched ?: channel
         val isLiveTarget = isKnownLiveStream(channel) || isKnownLiveStream(candidate)
-        val resolvedPosition = if (forceFromStart || isLiveTarget || candidate.isWatched) {
-            0L
+        val (resolvedPosition, resolvedDuration) = if (isLiveTarget) {
+            0L to 0L
         } else {
-            when {
-                candidate.hasResumableProgress -> candidate.positionMs
-                latestSync != null && latestSync.streamUrl == candidate.streamUrl && !latestSync.isWatched -> latestSync.positionMs
-                else -> 0L
-            }
-        }
-        val resolvedDuration = if (isLiveTarget) {
-            0L
-        } else {
-            when {
-                candidate.durationMs > 0L -> candidate.durationMs
-                latestSync != null && latestSync.streamUrl == candidate.streamUrl -> latestSync.durationMs
-                else -> 0L
-            }
+            resolveVodResumeState(
+                target = candidate,
+                forceFromStart = forceFromStart,
+            )
         }
         val enriched = enrichChannelFromCatalog(
             candidate.copy(
@@ -1128,6 +1121,49 @@ class IptvViewModel(
         )
         _activePlayerChannel.value = enriched
         loadEpgForChannel(enriched, forceRefresh = false)
+    }
+
+    private fun resolveVodResumeState(
+        target: ChannelItem,
+        forceFromStart: Boolean = false,
+    ): Pair<Long, Long> {
+        val currentList = (channelsState.value as? UiState.Success)?.data.orEmpty()
+        val matched = currentList.firstOrNull { it.id == target.id || it.streamUrl == target.streamUrl }
+        val latestSync = syncState.value?.takeIf { it.streamUrl == target.streamUrl }
+        val localEntry = localVodProgressCache[target.streamUrl]
+
+        val rawDuration = when {
+            localEntry != null && localEntry.second > 0L -> localEntry.second
+            matched != null && matched.durationMs > 0L -> matched.durationMs
+            latestSync != null && latestSync.durationMs > 0L -> latestSync.durationMs
+            target.durationMs > 0L -> target.durationMs
+            else -> 0L
+        }
+        if (forceFromStart) {
+            return 0L to rawDuration
+        }
+
+        val rawPosition = when {
+            localEntry != null && localEntry.first > 0L -> localEntry.first
+            matched != null && matched.positionMs > 0L -> matched.positionMs
+            latestSync != null && latestSync.positionMs > 0L -> latestSync.positionMs
+            target.positionMs > 0L -> target.positionMs
+            else -> 0L
+        }
+        val watched = isVodWatched(StreamContentType.VOD, rawPosition, rawDuration)
+        val safePosition = if (!watched && rawPosition > 1_500L) rawPosition else 0L
+        return safePosition to rawDuration
+    }
+
+    private fun hydrateQueuedEpisode(episode: ChannelItem): ChannelItem {
+        val currentList = (channelsState.value as? UiState.Success)?.data.orEmpty()
+        val matched = currentList.firstOrNull { it.id == episode.id || it.streamUrl == episode.streamUrl }
+        val (resolvedPos, resolvedDur) = resolveVodResumeState(matched ?: episode, forceFromStart = false)
+        return episode.copy(
+            favorite = matched?.favorite ?: episode.favorite,
+            positionMs = resolvedPos,
+            durationMs = resolvedDur,
+        )
     }
 
     fun closePlayer() {
@@ -1171,8 +1207,7 @@ class IptvViewModel(
         if (queue.isEmpty()) return
         val idx = queue.indexOfFirst { it.id == current.id || it.streamUrl == current.streamUrl }
         if (idx in 0 until queue.lastIndex) {
-            val nextEpisode = queue[idx + 1]
-            _activePlayerChannel.value = nextEpisode.copy(positionMs = 0L, durationMs = 0L)
+            _activePlayerChannel.value = hydrateQueuedEpisode(queue[idx + 1])
         }
     }
 
@@ -1184,7 +1219,7 @@ class IptvViewModel(
             if (epIdx != -1) {
                 val targetIdx = epIdx + step
                 if (targetIdx in queue.indices) {
-                    _activePlayerChannel.value = queue[targetIdx].copy(positionMs = 0L, durationMs = 0L)
+                    _activePlayerChannel.value = hydrateQueuedEpisode(queue[targetIdx])
                 }
                 return
             }
@@ -1424,6 +1459,26 @@ class IptvViewModel(
         detectedVod: Boolean,
         onSaved: (Boolean) -> Unit = {},
     ) {
+        if (detectedVod && channel.streamUrl.isNotBlank()) {
+            val safePos = positionMs.coerceAtLeast(0L)
+            val safeDur = durationMs.coerceAtLeast(0L)
+            val existing = localVodProgressCache[channel.streamUrl]
+            val resolvedDur = if (safeDur > 0L) safeDur else (existing?.second ?: channel.durationMs)
+            if (safePos > 0L || existing == null) {
+                localVodProgressCache[channel.streamUrl] = safePos to resolvedDur
+            }
+            if (_episodeQueue.value.isNotEmpty() && safePos > 0L) {
+                _episodeQueue.update { queue ->
+                    queue.map { ep ->
+                        if (ep.id == channel.id || ep.streamUrl == channel.streamUrl) {
+                            ep.copy(positionMs = safePos, durationMs = if (resolvedDur > 0L) resolvedDur else ep.durationMs)
+                        } else {
+                            ep
+                        }
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             val result = repository.savePlaybackProgress(
                 channel = channel,
@@ -1436,6 +1491,9 @@ class IptvViewModel(
     }
 
     fun clearChannelProgress(channel: ChannelItem) {
+        if (channel.streamUrl.isNotBlank()) {
+            localVodProgressCache.remove(channel.streamUrl)
+        }
         viewModelScope.launch {
             val result = repository.clearChannelProgress(channel.id)
             result.onSuccess {

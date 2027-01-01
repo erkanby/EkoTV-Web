@@ -182,36 +182,74 @@ internal fun PlayerTopHeader(
     activeCatchUp: ActiveCatchUpPlayback? = null,
     isDockedSplitMode: Boolean = false,
     isTv: Boolean = false,
+    nowClockMs: Long = System.currentTimeMillis(),
+    finishTimeText: String? = null,
 ) {
-    val clockText = remember(System.currentTimeMillis() / 30_000L) {
-        FormatUtils.formatEpgTime(System.currentTimeMillis())
+    val clockText = remember(nowClockMs / 15_000L) {
+        FormatUtils.formatEpgTime(nowClockMs)
     }
 
-    // Authentic TiviMate v5.x TV top edge: ONLY the clean minimal top-right clock (channel/program info sits in the bottom panel)
+    // Authentic TiviMate v5.x TV top edge: clean minimal top-right clock + finish time pill
     if (isTv && !isDockedSplitMode) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 28.dp, vertical = 18.dp),
+                .padding(horizontal = 24.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = Color(0xA60B111A),
+                color = Color(0xB80B111A),
                 border = BorderStroke(0.75.dp, Color(0x38FFFFFF)),
             ) {
-                Text(
-                    text = clockText,
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Light,
-                        fontFeatureSettings = "tnum",
-                        letterSpacing = 0.8.sp,
-                    ),
-                    color = Color.White.copy(alpha = 0.95f),
+                Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = clockText,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                            letterSpacing = 0.6.sp,
+                        ),
+                        color = Color.White.copy(alpha = 0.96f),
+                    )
+                    if (!finishTimeText.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(16.dp)
+                                .background(Color(0x45FFFFFF)),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = "Bitiş",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = Color(0xFF93B3D1),
+                            )
+                            Text(
+                                text = finishTimeText,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFeatureSettings = "tnum",
+                                    letterSpacing = 0.4.sp,
+                                ),
+                                color = Color(0xFFDCEAF8),
+                            )
+                        }
+                    }
+                }
             }
         }
         return
@@ -249,17 +287,45 @@ internal fun PlayerTopHeader(
         }
 
         if (isLandscape && !isDockedSplitMode) {
-            Text(
-                text = clockText,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Light,
-                    fontFeatureSettings = "tnum",
-                    letterSpacing = 0.5.sp,
-                ),
-                color = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.padding(horizontal = 6.dp),
-            )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xA60B111A),
+                border = BorderStroke(0.75.dp, Color(0x30FFFFFF)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = clockText,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                            letterSpacing = 0.4.sp,
+                        ),
+                        color = Color.White.copy(alpha = 0.94f),
+                    )
+                    if (!finishTimeText.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(13.dp)
+                                .background(Color(0x40FFFFFF)),
+                        )
+                        Text(
+                            text = "Bitiş $finishTimeText",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color(0xFFC5DAF0),
+                        )
+                    }
+                }
+            }
         }
 
         // Grouped right action capsule (phone & tablet only)
@@ -528,8 +594,10 @@ internal fun PlayerBottomDock(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (floatingCard) 24.dp else 0.dp,
-                vertical = if (floatingCard) 14.dp else 0.dp,
+                start = if (floatingCard) 20.dp else 0.dp,
+                end = if (floatingCard) 20.dp else 0.dp,
+                top = 0.dp,
+                bottom = if (floatingCard) 10.dp else 0.dp,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -542,7 +610,7 @@ internal fun PlayerBottomDock(
             Surface(
                 shape = RoundedCornerShape(4.dp),
                 color = TiviMateHighlightBar,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
             ) {
                 Text(
                     text = FormatUtils.formatDuration(sliderPreviewMs),
@@ -571,7 +639,7 @@ internal fun PlayerBottomDock(
             Surface(
                 shape = RoundedCornerShape(4.dp),
                 color = if (liveBehindMs < 30_000L) LivePulseRed else TiviMateHighlightBar,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
             ) {
                 Text(
                     text = previewLabel,
@@ -585,7 +653,7 @@ internal fun PlayerBottomDock(
             }
         }
 
-        // Iconic TiviMate v5.x Bottom Info + Timeline + Controls Card
+        // Iconic TiviMate v5.x Compact Bottom Info + Timeline + Controls Card
         val panelShape = if (floatingCard) RoundedCornerShape(8.dp) else RoundedCornerShape(0.dp)
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -598,16 +666,18 @@ internal fun PlayerBottomDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = if (isDockedSplitMode) 8.dp else if (floatingCard) 18.dp else 12.dp,
-                        vertical = if (isDockedSplitMode) 4.dp else 12.dp,
+                        start = if (isDockedSplitMode) 8.dp else if (floatingCard) 14.dp else 10.dp,
+                        end = if (isDockedSplitMode) 8.dp else if (floatingCard) 14.dp else 10.dp,
+                        top = if (isDockedSplitMode) 3.dp else 8.dp,
+                        bottom = if (isDockedSplitMode) 2.dp else 2.dp,
                     ),
             ) {
-                // SECTION 1: Authentic TiviMate Channel Logo + Title + EPG Program + Technical Badges
+                // SECTION 1: Compact TiviMate Channel Logo + Title + EPG Program + Technical Badges
                 if (!isDockedSplitMode) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         // Crisp rectangular matte broadcast logo tile
                         Surface(
@@ -615,8 +685,8 @@ internal fun PlayerBottomDock(
                             color = Color(0xFF16202C),
                             border = BorderStroke(0.75.dp, Color(0xFF26384C)),
                             modifier = Modifier
-                                .width(if (isLandscape) 66.dp else 52.dp)
-                                .height(if (isLandscape) 44.dp else 36.dp),
+                                .width(if (isLandscape) 50.dp else 42.dp)
+                                .height(if (isLandscape) 34.dp else 28.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (channel.logoUrl.isNotBlank()) {
@@ -627,14 +697,14 @@ internal fun PlayerBottomDock(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .fillMaxHeight()
-                                            .padding(4.dp),
+                                            .padding(3.dp),
                                     )
                                 } else {
                                     Icon(
                                         imageVector = if (isSeekableVod) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
                                         contentDescription = null,
                                         tint = TiviMateFocusAccent,
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -643,7 +713,7 @@ internal fun PlayerBottomDock(
                         // Channel Title + Live EPG Current & Next Show
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -652,7 +722,7 @@ internal fun PlayerBottomDock(
                                 Text(
                                     text = channel.title,
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = if (isLandscape) 17.5.sp else 15.5.sp,
+                                        fontSize = if (isLandscape) 15.5.sp else 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = (-0.1).sp,
                                     ),
@@ -774,7 +844,7 @@ internal fun PlayerBottomDock(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(5.dp))
                 }
 
                 // SECTION 2: Razor-Sharp TiviMate Progress / Timeline Bar (with TV pause-buffer fill!)
@@ -1019,9 +1089,9 @@ internal fun PlayerBottomDock(
 
                 if (!isDockedSplitMode) {
                     HorizontalDivider(
-                        color = TiviMateDivider.copy(alpha = 0.7f),
+                        color = TiviMateDivider.copy(alpha = 0.65f),
                         thickness = 0.75.dp,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                        modifier = Modifier.padding(top = 2.dp, bottom = 0.dp),
                     )
                 }
 
@@ -1274,7 +1344,7 @@ private fun TiviMateTransportButton(
     ) {
         Box(
             modifier = Modifier
-                .size(width = if (primary) 44.dp else 40.dp, height = 36.dp)
+                .size(width = if (primary) 42.dp else 36.dp, height = 32.dp)
                 .clip(RoundedCornerShape(5.dp))
                 .background(containerColor),
             contentAlignment = Alignment.Center,
@@ -1283,14 +1353,14 @@ private fun TiviMateTransportButton(
                 CircularProgressIndicator(
                     color = iconColor,
                     strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             } else {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
                     tint = iconColor,
-                    modifier = Modifier.size(if (primary) 24.dp else 21.dp),
+                    modifier = Modifier.size(if (primary) 22.dp else 19.dp),
                 )
             }
         }
@@ -1397,7 +1467,7 @@ internal fun SlimPlayerSeekBar(
 
     Box(
         modifier = modifier
-            .height(if (compact) 20.dp else 28.dp)
+            .height(if (compact) 16.dp else 20.dp)
             .clip(RoundedCornerShape(4.dp))
             .then(
                 if (isFocused && enabled) {
@@ -1611,7 +1681,7 @@ internal fun SlimPlayerSeekBar(
     }
 }
 
-private val DockChipHeight = 34.dp
+private val DockChipHeight = 30.dp
 private val DockChipShape = RoundedCornerShape(4.dp)
 private val DockChipGlassFill = Color.White.copy(alpha = 0.06f)
 private val DockChipGlassBorder = Color.Transparent
