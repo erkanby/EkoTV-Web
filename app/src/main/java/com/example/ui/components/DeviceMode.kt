@@ -56,6 +56,17 @@ val LocalFavoriteMenuRequester = staticCompositionLocalOf<((ChannelItem) -> Unit
  */
 val LocalNavigationRailFocusRequester = staticCompositionLocalOf<FocusRequester?> { null }
 
+/**
+ * Lightweight bridge allowing the overlay TiviMate sidebar to transfer D-pad Right focus
+ * instantaneously (0ms, zero relayout) straight onto the active screen's primary focus target
+ * (such as the currently selected category row in Live TV, Movies, Series, or Listem).
+ */
+class SidebarFocusBridge {
+    var requestPrimaryContentFocus: (() -> Boolean)? = null
+}
+
+val LocalSidebarFocusBridge = staticCompositionLocalOf<SidebarFocusBridge?> { null }
+
 object DeviceFormFactor {
     fun isTelevision(context: Context): Boolean {
         val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
@@ -255,24 +266,39 @@ fun Modifier.verticalViewportEdgeEffect(
     itemKey: Any,
 ): Modifier = this.graphicsLayer {
     val layoutInfo = listState.layoutInfo
-    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+    val visibleItems = layoutInfo.visibleItemsInfo
+    var itemInfo: androidx.compose.foundation.lazy.LazyListItemInfo? = null
+    for (i in 0 until visibleItems.size) {
+        val candidate = visibleItems[i]
+        if (candidate.key == itemKey) {
+            itemInfo = candidate
+            break
+        }
+    }
     if (itemInfo != null) {
         val viewportStart = layoutInfo.viewportStartOffset.toFloat()
         val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
         val viewportHeight = (viewportEnd - viewportStart).coerceAtLeast(1f)
-        val edgeZone = (viewportHeight * 0.16f).coerceIn(46f, 140f)
+        val edgeZone = (viewportHeight * 0.14f).coerceIn(42f, 128f)
         val itemCenter = itemInfo.offset + itemInfo.size * 0.5f
         val distFromTop = (itemCenter - viewportStart).coerceAtLeast(0f)
         val distFromBottom = (viewportEnd - itemCenter).coerceAtLeast(0f)
         val minEdgeDist = minOf(distFromTop, distFromBottom)
-        val t = (minEdgeDist / edgeZone).coerceIn(0f, 1f)
-        val eased = t * (2f - t)
-        val scale = 0.965f + 0.035f * eased
-        scaleX = scale
-        scaleY = scale
-        alpha = 0.70f + 0.30f * eased
-        val edgeSign = if (distFromTop < distFromBottom) 1f else -1f
-        translationY = edgeSign * (1f - eased) * 5.5f
+        if (minEdgeDist < edgeZone) {
+            val t = (minEdgeDist / edgeZone).coerceIn(0f, 1f)
+            val eased = t * (2f - t)
+            val scale = 0.972f + 0.028f * eased
+            scaleX = scale
+            scaleY = scale
+            alpha = 0.76f + 0.24f * eased
+            val edgeSign = if (distFromTop < distFromBottom) 1f else -1f
+            translationY = edgeSign * (1f - eased) * 4.5f
+        } else {
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
+            translationY = 0f
+        }
     }
 }
 

@@ -57,12 +57,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -595,6 +598,11 @@ fun PosterMediaCard(
         }
     }
     var isFocused by remember { mutableStateOf(false) }
+    val focusScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.042f else 1f,
+        animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing),
+        label = "poster_focus_scale",
+    )
 
     Column(
         modifier = modifier
@@ -609,94 +617,103 @@ fun PosterMediaCard(
             )
             .testTag("poster_card_${channel.id}"),
     ) {
-        // Clean borderless TiviMate v5.x 2:3 VOD poster artwork
-        Surface(
+        // Clean borderless TiviMate v5.x 2:3 VOD poster artwork — GPU-only scale & focus frame (zero relayout!)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .graphicsLayer {
-                    val s = if (isFocused) 1.045f else 1f
-                    scaleX = s
-                    scaleY = s
-                    shadowElevation = if (isFocused) 12.dp.toPx() else 0f
+                    scaleX = focusScale
+                    scaleY = focusScale
+                    shadowElevation = if (isFocused) 10.dp.toPx() else 0f
                     shape = posterShape
                     clip = false
+                }
+                .clip(posterShape)
+                .background(TiviMateRowBg)
+                .drawWithContent {
+                    drawContent()
+                    val outline = posterShape.createOutline(size, layoutDirection, this)
+                    if (isFocused) {
+                        drawOutline(
+                            outline = outline,
+                            color = TiviMateHighlightBar,
+                            style = Stroke(width = 2.5.dp.toPx()),
+                        )
+                    } else {
+                        drawOutline(
+                            outline = outline,
+                            color = Color.White.copy(alpha = 0.08f),
+                            style = Stroke(width = 0.75.dp.toPx()),
+                        )
+                    }
                 },
-            shape = posterShape,
-            color = TiviMateRowBg,
-            border = if (isFocused) {
-                BorderStroke(2.5.dp, TiviMateHighlightBar)
-            } else {
-                BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
-            },
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                PosterThumbnail(
-                    title = channel.title,
-                    posterUrl = channel.logoUrl,
-                    cornerRadius = 4.dp,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            PosterThumbnail(
+                title = channel.title,
+                posterUrl = channel.logoUrl,
+                cornerRadius = 4.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
 
-                // Minimal IMDb rating chip (top-right, only if present)
-                if (channel.hasValidRating) {
-                    ImdbRatingBadge(
-                        rating = channel.rating,
-                        compact = true,
+            // Minimal IMDb rating chip (top-right, only if present)
+            if (channel.hasValidRating) {
+                ImdbRatingBadge(
+                    rating = channel.rating,
+                    compact = true,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp),
+                )
+            }
+
+            // Minimal watched tick indicator (top-left, only if watched)
+            if (channel.isWatched) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = Color(0xD90E1520),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = stringResource(R.string.watched_badge),
+                        tint = TiviMateFocusAccent,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(5.dp),
+                            .padding(3.dp)
+                            .size(14.dp),
                     )
                 }
+            }
 
-                // Minimal watched tick indicator (top-left, only if watched)
-                if (channel.isWatched) {
-                    Surface(
-                        shape = RoundedCornerShape(3.dp),
-                        color = Color(0xD90E1520),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = stringResource(R.string.watched_badge),
-                            tint = TiviMateFocusAccent,
-                            modifier = Modifier
-                                .padding(3.dp)
-                                .size(14.dp),
-                        )
-                    }
-                }
-
-                // Razor-thin TiviMate azure watch progress bar flush along bottom edge
-                if (channel.progressFraction > 0f && !channel.isWatched) {
+            // Razor-thin TiviMate azure watch progress bar flush along bottom edge
+            if (channel.progressFraction > 0f && !channel.isWatched) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxWidth(channel.progressFraction.coerceIn(0f, 1f))
                             .height(3.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(Color.Black.copy(alpha = 0.65f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(channel.progressFraction.coerceIn(0f, 1f))
-                                .height(3.dp)
-                                .background(TiviMateFocusAccent),
-                        )
-                    }
+                            .background(TiviMateFocusAccent),
+                    )
                 }
             }
         }
 
-        // Clean TiviMate v5.x title & year BELOW the poster (never covering artwork)
+        // Clean TiviMate v5.x title & year BELOW the poster (constant FontWeight -> zero text relayout!)
         Spacer(Modifier.height(6.dp))
         Text(
             text = channel.title,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
-                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.Medium,
             ),
             color = if (isFocused) Color.White else Color(0xFFD2DCE8),
             maxLines = 2,
@@ -870,9 +887,10 @@ fun ChannelCard(
                 }
             }
         }
-        if (!isFocused) {
-            HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.65f), thickness = 0.75.dp)
-        }
+        HorizontalDivider(
+            color = if (isFocused) Color.Transparent else TiviMateDivider.copy(alpha = 0.65f),
+            thickness = 0.75.dp,
+        )
     }
 }
 
@@ -1100,15 +1118,15 @@ fun CategoryRowCard(
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(if (highlighted && !isFocused) 20.dp else 0.dp)
-                .background(TiviMateFocusAccent),
+                .height(20.dp)
+                .background(if (highlighted && !isFocused) TiviMateFocusAccent else Color.Transparent),
         )
         Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
         Text(
             text = name,
             style = (if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium).copy(
                 fontSize = if (compact) 13.sp else 14.sp,
-                fontWeight = if (isFocused || highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = textColor,
             maxLines = 1,
@@ -1120,7 +1138,7 @@ fun CategoryRowCard(
             text = count.toString(),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 11.5.sp,
-                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum",
             ),
             color = countColor,
@@ -1195,12 +1213,12 @@ fun LiveChannelGridCard(
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left active blue bar when currently playing
+            // Fixed-height active blue bar (transparent when inactive -> zero layout pass on focus)
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height(if (isPlaying && !isFocused) 28.dp else 0.dp)
-                    .background(TiviMateFocusAccent),
+                    .height(28.dp)
+                    .background(if (isPlaying && !isFocused) TiviMateFocusAccent else Color.Transparent),
             )
             Spacer(Modifier.width(if (compact) 8.dp else 11.dp))
 
@@ -1210,7 +1228,7 @@ fun LiveChannelGridCard(
                     text = channelNumber.toString(),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 12.5.sp,
-                        fontWeight = if (isFocused || isPlaying) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum",
                     ),
                     color = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else Color(0xFF6E849C),
@@ -1321,13 +1339,11 @@ fun LiveChannelGridCard(
                 }
             }
         }
-        if (!isFocused) {
-            HorizontalDivider(
-                color = TiviMateDivider.copy(alpha = 0.55f),
-                thickness = 0.75.dp,
-                modifier = Modifier.padding(start = 12.dp),
-            )
-        }
+        HorizontalDivider(
+            color = if (isFocused) Color.Transparent else TiviMateDivider.copy(alpha = 0.55f),
+            thickness = 0.75.dp,
+            modifier = Modifier.padding(start = 12.dp),
+        )
     }
 }
 

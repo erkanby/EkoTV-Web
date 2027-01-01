@@ -1896,235 +1896,71 @@ fun PlayerScreen(
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
 
-                        // Center Transport Controls Cluster (nudged slightly up in portrait 16:9 so bottom bar stays clear)
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .then(if (showDockedEpgLayout) Modifier.padding(bottom = 22.dp) else Modifier),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(
-                                if (showDockedEpgLayout) 8.dp else if (isLandscape) 22.dp else 14.dp
-                            ),
-                        ) {
-                            PlayerGlassIconButton(
-                                icon = Icons.Rounded.SkipPrevious,
-                                contentDescription = stringResource(R.string.cd_prev_channel),
-                                iconSize = if (showDockedEpgLayout) 20 else 26,
-                                onClick = {
-                                    interactionTick++
-                                    triggerSave()
-                                    onPreviousChannel()
-                                },
-                                buttonFocusRequester = prevButtonFocusRequester,
-                                focusModifier = Modifier
-                                    .focusProperties {
-                                        left = FocusRequester.Cancel
-                                        right = if (canSeekTransport) {
-                                            rewindButtonFocusRequester
-                                        } else {
-                                            playPauseFocusRequester
-                                        }
-                                        if (hasFocusableSeekBar) {
-                                            down = seekBarFocusRequester
-                                        }
-                                    }
-                                    .onPreviewKeyEvent { event ->
-                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                        when (event.nativeKeyEvent.keyCode) {
-                                            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                                interactionTick++
-                                                if (showLiveChannelDrawer) {
-                                                    showEpgDrawer = false
-                                                    showControls = false
-                                                    showChannelDrawer = true
-                                                }
-                                                true
-                                            }
-                                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                                interactionTick++
-                                                val target = if (canSeekTransport) rewindButtonFocusRequester else playPauseFocusRequester
-                                                runCatching { target.requestFocus() }
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    },
-                                modifier = Modifier.testTag("player_prev_button"),
-                            )
-
-                            if (canSeekTransport) {
-                                PlayerGlassIconButton(
-                                    icon = Icons.Rounded.Replay10,
-                                    contentDescription = stringResource(R.string.cd_rewind),
-                                    iconSize = if (showDockedEpgLayout) 20 else 26,
-                                    onClick = {
-                                        interactionTick++
-                                        performStepSeek(forward = false)
-                                    },
-                                    buttonFocusRequester = rewindButtonFocusRequester,
-                                    focusModifier = Modifier
-                                        .focusProperties {
-                                            left = prevButtonFocusRequester
-                                            right = playPauseFocusRequester
-                                            if (hasFocusableSeekBar) {
-                                                down = seekBarFocusRequester
-                                            }
-                                        }
-                                        .onPreviewKeyEvent { event ->
-                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                            when (event.nativeKeyEvent.keyCode) {
-                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                                    interactionTick++
-                                                    runCatching { prevButtonFocusRequester.requestFocus() }
-                                                    true
-                                                }
-                                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                                    interactionTick++
-                                                    runCatching { playPauseFocusRequester.requestFocus() }
-                                                    true
-                                                }
-                                                else -> false
-                                            }
-                                        },
-                                )
+                        // Authentic TiviMate v5.x OSD: Video center stays 100% clean & unobstructed!
+                        // All channel info, EPG current/next show, timeline & transport controls live in the bottom bar.
+                        val nowEpgMs = if (liveWindowNowMs > 0L) liveWindowNowMs else System.currentTimeMillis()
+                        val epgPrograms = (epgState as? UiState.Success)?.data.orEmpty()
+                        val currentEpgProgram = remember(epgPrograms, nowEpgMs / 30_000L) {
+                            epgPrograms.firstOrNull { it.isCurrentlyAiring(nowEpgMs) }
+                        }
+                        val nextEpgProgram = remember(epgPrograms, currentEpgProgram, nowEpgMs / 30_000L) {
+                            if (currentEpgProgram != null) {
+                                epgPrograms.firstOrNull { it.startTimestampMs >= currentEpgProgram.stopTimestampMs }
+                            } else {
+                                epgPrograms.firstOrNull { it.isFuture(nowEpgMs) }
                             }
-
-                            HeroPlayPauseButton(
-                                isPlaying = isPlaying,
-                                isBuffering = isBuffering && errorText == null,
-                                compact = showDockedEpgLayout,
-                                buttonFocusRequester = playPauseFocusRequester,
-                                focusModifier = Modifier
-                                    .focusProperties {
-                                        left = if (canSeekTransport) {
-                                            rewindButtonFocusRequester
-                                        } else {
-                                            prevButtonFocusRequester
-                                        }
-                                        right = if (canSeekTransport) {
-                                            forwardButtonFocusRequester
-                                        } else {
-                                            nextButtonFocusRequester
-                                        }
-                                        if (hasFocusableSeekBar) {
-                                            down = seekBarFocusRequester
-                                        }
-                                    }
-                                    .onPreviewKeyEvent { event ->
-                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                        when (event.nativeKeyEvent.keyCode) {
-                                            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                                interactionTick++
-                                                val target = if (canSeekTransport) rewindButtonFocusRequester else prevButtonFocusRequester
-                                                runCatching { target.requestFocus() }
-                                                true
-                                            }
-                                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                                interactionTick++
-                                                val target = if (canSeekTransport) forwardButtonFocusRequester else nextButtonFocusRequester
-                                                runCatching { target.requestFocus() }
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    },
-                                onClick = {
-                                    interactionTick++
-                                    if (exoPlayer.isPlaying) {
-                                        exoPlayer.pause()
-                                        triggerSave()
-                                    } else {
-                                        exoPlayer.play()
-                                    }
-                                },
-                            )
-
-                            if (canSeekTransport) {
-                                PlayerGlassIconButton(
-                                    icon = Icons.Rounded.Forward10,
-                                    contentDescription = stringResource(R.string.cd_forward),
-                                    iconSize = if (showDockedEpgLayout) 20 else 26,
-                                    onClick = {
-                                        interactionTick++
-                                        performStepSeek(forward = true)
-                                    },
-                                    buttonFocusRequester = forwardButtonFocusRequester,
-                                    focusModifier = Modifier
-                                        .focusProperties {
-                                            left = playPauseFocusRequester
-                                            right = nextButtonFocusRequester
-                                            if (hasFocusableSeekBar) {
-                                                down = seekBarFocusRequester
-                                            }
-                                        }
-                                        .onPreviewKeyEvent { event ->
-                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                            when (event.nativeKeyEvent.keyCode) {
-                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                                    interactionTick++
-                                                    runCatching { playPauseFocusRequester.requestFocus() }
-                                                    true
-                                                }
-                                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                                    interactionTick++
-                                                    runCatching { nextButtonFocusRequester.requestFocus() }
-                                                    true
-                                                }
-                                                else -> false
-                                            }
-                                        },
-                                )
-                            }
-
-                            PlayerGlassIconButton(
-                                icon = Icons.Rounded.SkipNext,
-                                contentDescription = stringResource(R.string.cd_next_channel),
-                                iconSize = if (showDockedEpgLayout) 20 else 26,
-                                onClick = {
-                                    interactionTick++
-                                    triggerSave()
-                                    onNextChannel()
-                                },
-                                buttonFocusRequester = nextButtonFocusRequester,
-                                focusModifier = Modifier
-                                    .focusProperties {
-                                        left = if (canSeekTransport) {
-                                            forwardButtonFocusRequester
-                                        } else {
-                                            playPauseFocusRequester
-                                        }
-                                        right = FocusRequester.Cancel
-                                        if (hasFocusableSeekBar) {
-                                            down = seekBarFocusRequester
-                                        }
-                                    }
-                                    .onPreviewKeyEvent { event ->
-                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                        when (event.nativeKeyEvent.keyCode) {
-                                            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                                interactionTick++
-                                                val target = if (canSeekTransport) forwardButtonFocusRequester else playPauseFocusRequester
-                                                runCatching { target.requestFocus() }
-                                                true
-                                            }
-                                            KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                                            else -> false
-                                        }
-                                    },
-                                modifier = Modifier.testTag("player_next_button"),
-                            )
                         }
 
-                        // Transparent Bottom Control Dock (both portrait docked and fullscreen/landscape)
                         val langLabel = activeAudioLabel
                             ?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.track_language_button)
 
                         PlayerBottomDock(
+                            channel = channel,
                             isSeekableVod = isSeekableVod,
                             isLandscape = isLandscape,
                             isTv = isTv,
                             isPlaying = isPlaying,
+                            isBuffering = isBuffering && errorText == null,
+                            canSeekTransport = canSeekTransport,
+                            onTogglePlayPause = {
+                                interactionTick++
+                                if (exoPlayer.isPlaying) {
+                                    exoPlayer.pause()
+                                    triggerSave()
+                                } else {
+                                    exoPlayer.play()
+                                }
+                            },
+                            onPreviousChannel = {
+                                interactionTick++
+                                triggerSave()
+                                onPreviousChannel()
+                            },
+                            onNextChannel = {
+                                interactionTick++
+                                triggerSave()
+                                onNextChannel()
+                            },
+                            onRewindStep = {
+                                interactionTick++
+                                performStepSeek(forward = false)
+                            },
+                            onForwardStep = {
+                                interactionTick++
+                                performStepSeek(forward = true)
+                            },
+                            onLeftFromPrev = if (showLiveChannelDrawer) {
+                                {
+                                    interactionTick++
+                                    showEpgDrawer = false
+                                    showControls = false
+                                    showChannelDrawer = true
+                                }
+                            } else null,
+                            activeCatchUp = activeCatchUp,
+                            currentEpgProgram = currentEpgProgram,
+                            nextEpgProgram = nextEpgProgram,
                             seekStepSeconds = seekStepSeconds,
                             positionMs = positionMs,
                             durationMs = effectiveVodDurationMs,
@@ -2230,6 +2066,10 @@ fun PlayerScreen(
                                 interactionTick++
                             },
                             playPauseFocusRequester = playPauseFocusRequester,
+                            prevButtonFocusRequester = prevButtonFocusRequester,
+                            rewindButtonFocusRequester = rewindButtonFocusRequester,
+                            forwardButtonFocusRequester = forwardButtonFocusRequester,
+                            nextButtonFocusRequester = nextButtonFocusRequester,
                             seekBarFocusRequester = if (hasFocusableSeekBar) seekBarFocusRequester else null,
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )

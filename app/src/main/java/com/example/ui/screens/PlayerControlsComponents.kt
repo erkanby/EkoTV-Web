@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
@@ -70,8 +72,11 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Translate
@@ -131,6 +136,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ActiveCatchUpPlayback
 import com.example.data.ChannelItem
+import com.example.data.EpgProgram
 import com.example.data.StreamContentType
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.tvFocusHighlight
@@ -177,6 +183,41 @@ internal fun PlayerTopHeader(
     isDockedSplitMode: Boolean = false,
     isTv: Boolean = false,
 ) {
+    val clockText = remember(System.currentTimeMillis() / 30_000L) {
+        FormatUtils.formatEpgTime(System.currentTimeMillis())
+    }
+
+    // Authentic TiviMate v5.x TV top edge: ONLY the clean minimal top-right clock (channel/program info sits in the bottom panel)
+    if (isTv && !isDockedSplitMode) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xA60B111A),
+                border = BorderStroke(0.75.dp, Color(0x38FFFFFF)),
+            ) {
+                Text(
+                    text = clockText,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Light,
+                        fontFeatureSettings = "tnum",
+                        letterSpacing = 0.8.sp,
+                    ),
+                    color = Color.White.copy(alpha = 0.95f),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+        return
+    }
+
+    // Touch / Phone / Tablet minimal top bar (Back + docked title + right clock & compact touch actions)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -185,7 +226,7 @@ internal fun PlayerTopHeader(
                 vertical = if (isDockedSplitMode) 2.dp else 10.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (isDockedSplitMode) 4.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isDockedSplitMode) 6.dp else 10.dp),
     ) {
         PlayerGlassIconButton(
             icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -194,204 +235,93 @@ internal fun PlayerTopHeader(
             modifier = Modifier.testTag("player_back_button"),
         )
 
-        // Channel / Media Logo badge + Title + Metadata
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isDockedSplitMode) 8.dp else 10.dp),
-        ) {
-            if (!isDockedSplitMode) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = TiviMateRowBg.copy(alpha = 0.92f),
-                    border = BorderStroke(0.5.dp, TiviMateDivider),
-                    modifier = Modifier
-                        .width(54.dp)
-                        .height(36.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (channel.logoUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = channel.logoUrl,
-                                contentDescription = channel.title,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight()
-                                    .padding(3.dp),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isSeekableVod) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
-                                contentDescription = null,
-                                tint = TiviMateFocusAccent,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = activeCatchUp?.program?.title ?: channel.title,
-                    style = (if (isDockedSplitMode) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.2).sp,
-                    ),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (activeCatchUp != null) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                                Text(
-                                    text = stringResource(
-                                        if (activeCatchUp.isLiveTimeshift) R.string.live_timeshift_badge
-                                        else R.string.catchup_watching_badge
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
-                            }
-                        }
-                    } else if (!isSeekableVod) {
-                        LivePulseBadge(label = stringResource(R.string.live_badge))
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.48f)),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.vod_badge),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
-                    val secondarySubtitle = if (activeCatchUp != null) channel.title else channel.groupName
-                    if (secondarySubtitle.isNotBlank()) {
-                        Text(
-                            text = secondarySubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                }
-            }
+        if (isDockedSplitMode) {
+            Text(
+                text = activeCatchUp?.program?.title ?: channel.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
         }
 
-        // TiviMate minimal crisp live clock (fullscreen landscape / TV)
         if (isLandscape && !isDockedSplitMode) {
-            val clockText = remember(System.currentTimeMillis() / 30_000L) {
-                FormatUtils.formatEpgTime(System.currentTimeMillis())
-            }
             Text(
                 text = clockText,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontSize = 22.sp,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Light,
                     fontFeatureSettings = "tnum",
                     letterSpacing = 0.5.sp,
                 ),
-                color = Color.White.copy(alpha = 0.94f),
+                color = Color.White.copy(alpha = 0.92f),
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
 
-        // Grouped right action glass capsule (phone & tablet only; hidden on TV)
-        if (!isTv) {
-            Surface(
-                shape = CircleShape,
-                color = GlassSurfaceDark,
-                border = BorderStroke(1.dp, GlassBorderLight),
+        // Grouped right action capsule (phone & tablet only)
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = GlassSurfaceDark,
+            border = BorderStroke(1.dp, GlassBorderLight),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 2.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                ) {
-                    if (!isDockedSplitMode) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .tvFocusHighlight(shape = CircleShape)
-                                .clickable(onClick = onToggleFavorite),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (channel.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                contentDescription = stringResource(R.string.cd_favorite),
-                                tint = if (channel.favorite) MaterialTheme.colorScheme.primary else Color.White,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .tvFocusHighlight(shape = CircleShape)
-                                .clickable(onClick = onLockControls)
-                                .testTag("player_lock_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LockOpen,
-                                contentDescription = stringResource(R.string.cd_lock_controls),
-                                tint = Color.White.copy(alpha = 0.92f),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                if (!isDockedSplitMode) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
+                            .clickable(onClick = onToggleFavorite),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (channel.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = stringResource(R.string.cd_favorite),
+                            tint = if (channel.favorite) TiviMateFocusAccent else Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
-                            .tvFocusHighlight(shape = CircleShape)
-                            .clickable(onClick = onToggleRotate)
-                            .testTag("player_rotate_button"),
+                            .clip(RoundedCornerShape(4.dp))
+                            .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
+                            .clickable(onClick = onLockControls)
+                            .testTag("player_lock_button"),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (isDockedSplitMode) Icons.Rounded.Fullscreen else Icons.Rounded.ScreenRotation,
-                            contentDescription = stringResource(
-                                if (isDockedSplitMode) R.string.cd_enter_fullscreen else R.string.cd_fullscreen
-                            ),
-                            tint = if (isLandscape) MaterialTheme.colorScheme.secondary else Color.White,
-                            modifier = Modifier.size(if (isDockedSplitMode) 23.dp else 20.dp),
+                            imageVector = Icons.Rounded.LockOpen,
+                            contentDescription = stringResource(R.string.cd_lock_controls),
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
+                        .clickable(onClick = onToggleRotate)
+                        .testTag("player_rotate_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isDockedSplitMode) Icons.Rounded.Fullscreen else Icons.Rounded.ScreenRotation,
+                        contentDescription = stringResource(
+                            if (isDockedSplitMode) R.string.cd_enter_fullscreen else R.string.cd_fullscreen
+                        ),
+                        tint = if (isLandscape) TiviMateFocusAccent else Color.White,
+                        modifier = Modifier.size(if (isDockedSplitMode) 22.dp else 19.dp),
+                    )
                 }
             }
         }
@@ -503,8 +433,15 @@ internal fun HeroPlayPauseButton(
     }
 }
 
+/**
+ * Authentic TiviMate v5.x Floating Bottom Info & Player Controls Panel:
+ * - Row 1: Channel Logo + Channel/Title + Live EPG current/next show + Monochrome Technical Badges (Resolution/FPS, Audio, Speed)
+ * - Row 2: Razor-sharp flat azure progress/seek bar (with live TV pause-buffer fill on TV & EPG program progress)
+ * - Row 3: Unified horizontal TiviMate control row (Prev / Rewind / Play-Pause / Forward / Next | Kanallar / EPG / Dil / Oran / Saate Git / Hız)
+ */
 @Composable
 internal fun PlayerBottomDock(
+    channel: ChannelItem,
     isSeekableVod: Boolean,
     isLandscape: Boolean,
     isTv: Boolean,
@@ -529,6 +466,17 @@ internal fun PlayerBottomDock(
     videoQualityText: String = "",
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
+    isBuffering: Boolean = false,
+    canSeekTransport: Boolean = false,
+    onTogglePlayPause: () -> Unit = {},
+    onPreviousChannel: () -> Unit = {},
+    onNextChannel: () -> Unit = {},
+    onRewindStep: () -> Unit = {},
+    onForwardStep: () -> Unit = {},
+    onLeftFromPrev: (() -> Unit)? = null,
+    activeCatchUp: ActiveCatchUpPlayback? = null,
+    currentEpgProgram: EpgProgram? = null,
+    nextEpgProgram: EpgProgram? = null,
     bufferedPositionMs: Long = 0L,
     bufferedAheadMs: Long = 0L,
     isDockedSplitMode: Boolean = false,
@@ -551,6 +499,10 @@ internal fun PlayerBottomDock(
     onOpenTimeJump: (() -> Unit)? = null,
     onSeekBarInteraction: () -> Unit = {},
     playPauseFocusRequester: FocusRequester? = null,
+    prevButtonFocusRequester: FocusRequester? = null,
+    rewindButtonFocusRequester: FocusRequester? = null,
+    forwardButtonFocusRequester: FocusRequester? = null,
+    nextButtonFocusRequester: FocusRequester? = null,
     seekBarFocusRequester: FocusRequester? = null,
 ) {
     val safeLiveWindowDurationMs = liveWindowDurationMs.coerceAtLeast(60_000L)
@@ -570,20 +522,22 @@ internal fun PlayerBottomDock(
         }
     }
 
+    val floatingCard = !isDockedSplitMode && (isTv || isLandscape)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = 0.dp,
-                vertical = 0.dp,
+                horizontal = if (floatingCard) 24.dp else 0.dp,
+                vertical = if (floatingCard) 14.dp else 0.dp,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Floating preview timestamp tooltip when scrubbing VOD / Catch-Up
         AnimatedVisibility(
             visible = !isLiveTimelineMode && isSeekableVod && isDraggingSlider && durationMs > 0L,
-            enter = fadeIn() + scaleIn(initialScale = 0.9f),
-            exit = fadeOut() + scaleOut(targetScale = 0.9f),
+            enter = fadeIn() + scaleIn(initialScale = 0.92f),
+            exit = fadeOut() + scaleOut(targetScale = 0.92f),
         ) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
@@ -602,11 +556,11 @@ internal fun PlayerBottomDock(
             }
         }
 
-        // Floating preview timestamp tooltip when scrubbing the Live TV archive timeline
+        // Floating preview timestamp tooltip when scrubbing Live TV archive timeline
         AnimatedVisibility(
             visible = isLiveTimelineMode && canTimeshiftLive && isDraggingLiveTimeline,
-            enter = fadeIn() + scaleIn(initialScale = 0.9f),
-            exit = fadeOut() + scaleOut(targetScale = 0.9f),
+            enter = fadeIn() + scaleIn(initialScale = 0.92f),
+            exit = fadeOut() + scaleOut(targetScale = 0.92f),
         ) {
             val previewClock = formatLiveWallClock(shownLiveWallMs, safeLiveNowMs)
             val previewLabel = if (liveBehindMs < 30_000L) {
@@ -631,113 +585,210 @@ internal fun PlayerBottomDock(
             }
         }
 
-        // Authentic TiviMate v5.x edge-to-edge bottom OSD panel (flush bottom, crisp top hairline)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (isDockedSplitMode) {
-                        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                    } else {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xE60D141E),
-                                Color(0xF7090F17),
-                            )
-                        )
-                    }
-                ),
+        // Iconic TiviMate v5.x Bottom Info + Timeline + Controls Card
+        val panelShape = if (floatingCard) RoundedCornerShape(8.dp) else RoundedCornerShape(0.dp)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = panelShape,
+            color = if (isDockedSplitMode) Color(0xCC0A1018) else Color(0xF00D141E),
+            border = if (floatingCard) BorderStroke(1.dp, Color(0xFF233447)) else null,
+            shadowElevation = if (floatingCard) 12.dp else 0.dp,
         ) {
-            if (!isDockedSplitMode) {
-                HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
-            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = if (isDockedSplitMode) 8.dp else if (isLandscape) 22.dp else 14.dp,
-                        vertical = if (isDockedSplitMode) 0.dp else 10.dp,
+                        horizontal = if (isDockedSplitMode) 8.dp else if (floatingCard) 18.dp else 12.dp,
+                        vertical = if (isDockedSplitMode) 4.dp else 12.dp,
                     ),
             ) {
+                // SECTION 1: Authentic TiviMate Channel Logo + Title + EPG Program + Technical Badges
+                if (!isDockedSplitMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        // Crisp rectangular matte broadcast logo tile
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFF16202C),
+                            border = BorderStroke(0.75.dp, Color(0xFF26384C)),
+                            modifier = Modifier
+                                .width(if (isLandscape) 66.dp else 52.dp)
+                                .height(if (isLandscape) 44.dp else 36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (channel.logoUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = channel.logoUrl,
+                                        contentDescription = channel.title,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .fillMaxHeight()
+                                            .padding(4.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isSeekableVod) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
+                                        contentDescription = null,
+                                        tint = TiviMateFocusAccent,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Channel Title + Live EPG Current & Next Show
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = channel.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = if (isLandscape) 17.5.sp else 15.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = (-0.1).sp,
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                when {
+                                    activeCatchUp != null -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(3.dp),
+                                            color = TiviMateFocusAccent.copy(alpha = 0.20f),
+                                            border = BorderStroke(0.75.dp, TiviMateFocusAccent.copy(alpha = 0.55f)),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (activeCatchUp.isLiveTimeshift) R.string.live_timeshift_badge
+                                                    else R.string.catchup_watching_badge
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                                color = Color(0xFF7EC4FF),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                    !isSeekableVod -> {
+                                        LivePulseBadge(label = stringResource(R.string.live_badge))
+                                    }
+                                    channel.releaseYear.isNotBlank() -> {
+                                        Text(
+                                            text = channel.releaseYear,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.5.sp,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = Color(0xFF8CA2B8),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // EPG Current & Next Show OR Group Subtitle
+                            val programLine = when {
+                                activeCatchUp != null -> {
+                                    val cuProg = activeCatchUp.program
+                                    if (cuProg.startTimestampMs > 0L && cuProg.stopTimestampMs > cuProg.startTimestampMs) {
+                                        "${FormatUtils.formatEpgTime(cuProg.startTimestampMs)} - ${FormatUtils.formatEpgTime(cuProg.stopTimestampMs)}  ${cuProg.title}"
+                                    } else {
+                                        cuProg.title
+                                    }
+                                }
+                                currentEpgProgram != null -> {
+                                    val timeRange = if (currentEpgProgram.startTimestampMs > 0L && currentEpgProgram.stopTimestampMs > currentEpgProgram.startTimestampMs) {
+                                        "${FormatUtils.formatEpgTime(currentEpgProgram.startTimestampMs)} - ${FormatUtils.formatEpgTime(currentEpgProgram.stopTimestampMs)}  "
+                                    } else ""
+                                    "$timeRange${currentEpgProgram.title}"
+                                }
+                                else -> channel.groupName
+                            }
+
+                            if (programLine.isNotBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = programLine,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = if (isLandscape) 13.sp else 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = Color(0xFFCAD8E6),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isLandscape && activeCatchUp == null && nextEpgProgram != null) {
+                                        Text(
+                                            text = "Sonraki: ${FormatUtils.formatEpgTime(nextEpgProgram.startTimestampMs)} ${nextEpgProgram.title}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.5.sp,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = Color(0xFF7B90A6),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(0.8f, fill = false),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // TiviMate signature right-side monochrome technical spec tags
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (videoQualityText.isNotBlank()) {
+                                VideoQualityPill(
+                                    qualityText = videoQualityText,
+                                    modifier = Modifier.testTag("player_quality_pill"),
+                                )
+                            }
+                            if (activeAudioCodec.isNotBlank() && (isTv || isLandscape)) {
+                                TiviMateTechBadge(text = activeAudioCodec)
+                            }
+                            if (isTv || isLandscape) {
+                                NetworkSpeedPill(
+                                    speedText = networkSpeedText,
+                                    modifier = Modifier.testTag("player_speed_pill"),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                // SECTION 2: Razor-Sharp TiviMate Progress / Timeline Bar (with TV pause-buffer fill!)
                 if (isLiveTimelineMode) {
-                    // Live TV Archive Timeshift Timeline (slim rounded bar with circular thumb)
                     val startClock = FormatUtils.formatEpgTime(liveWindowStartMs)
                     val currentClock = formatLiveWallClock(shownLiveWallMs, safeLiveNowMs)
                     val liveFraction = (liveOffsetFromStartMs.toFloat() / safeLiveWindowDurationMs.toFloat()).coerceIn(0f, 1f)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (isDockedSplitMode) {
-                                windowStartShortLabel
-                            } else {
-                                "$startClock ($windowStartShortLabel)"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = Color.White.copy(alpha = 0.70f),
-                            maxLines = 1,
-                        )
-
-                        if (liveBehindMs >= 30_000L) {
-                            Text(
-                                text = "$currentClock  •  -${formatBehindLiveLabel(liveBehindMs)}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = MaterialTheme.colorScheme.secondary,
-                                maxLines = 1,
-                            )
-                        } else if (!isDockedSplitMode) {
-                            Text(
-                                text = stringResource(
-                                    if (canTimeshiftLive) R.string.live_timeshift_supported_hint
-                                    else R.string.live_timeshift_unsupported_hint
-                                ),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = if (canTimeshiftLive) {
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.88f)
-                                } else {
-                                    Color.White.copy(alpha = 0.50f)
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else {
-                            Text(
-                                text = if (canTimeshiftLive) currentClock else stringResource(R.string.live_timeshift_unsupported_hint),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = if (canTimeshiftLive) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.50f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        LivePulseBadge(
-                            label = stringResource(R.string.live_badge),
-                        )
-                    }
-
-                    // Exact 1-minute base step so D-pad Left/Right can dial any minute (accelerating on hold)
-                    val liveStepFraction = (60_000f / safeLiveWindowDurationMs.toFloat())
-                        .coerceIn(0.00015f, 0.05f)
+                    val liveStepFraction = (60_000f / safeLiveWindowDurationMs.toFloat()).coerceIn(0.00015f, 0.05f)
                     val liveTvBufferedFraction = if (isTv && bufferedAheadMs >= 1_000L) {
                         if (canTimeshiftLive) {
                             val bufferedWallMs = (shownLiveWallMs + bufferedAheadMs).coerceAtMost(safeLiveNowMs)
                             ((bufferedWallMs - liveWindowStartMs).toFloat() / safeLiveWindowDurationMs.toFloat())
                                 .coerceIn(liveFraction, 1f)
                         } else if (!isPlaying) {
-                            // Pure live paused on TV: show buffered progress growing smoothly up to 5-min TV buffer cap
                             (bufferedAheadMs.toFloat() / 300_000f).coerceIn(0.02f, 1f)
                         } else {
                             null
@@ -746,19 +797,22 @@ internal fun PlayerBottomDock(
                         null
                     }
                     val showLivePauseBufferBar = isTv && !canTimeshiftLive && !isPlaying && bufferedAheadMs >= 1_000L
+                    val showEpgProgressBar = !canTimeshiftLive && !showLivePauseBufferBar &&
+                        currentEpgProgram != null &&
+                        currentEpgProgram.startTimestampMs > 0L &&
+                        currentEpgProgram.stopTimestampMs > currentEpgProgram.startTimestampMs
+
                     if (showLivePauseBufferBar) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = "Duraklatıldı • Önbellek doluyor",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
                                 ),
                                 color = TiviMateBufferFill,
                                 maxLines = 1,
@@ -766,7 +820,7 @@ internal fun PlayerBottomDock(
                             Text(
                                 text = "+${FormatUtils.formatDuration(bufferedAheadMs)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
@@ -774,20 +828,94 @@ internal fun PlayerBottomDock(
                                 maxLines = 1,
                             )
                         }
+                    } else if (showEpgProgressBar && currentEpgProgram != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = FormatUtils.formatEpgTime(currentEpgProgram.startTimestampMs),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = Color(0xFF9CB0C5),
+                            )
+                            Text(
+                                text = FormatUtils.formatEpgTime(currentEpgProgram.stopTimestampMs),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = Color(0xFF9CB0C5),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (isDockedSplitMode) windowStartShortLabel else "$startClock ($windowStartShortLabel)",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = Color(0xFF8CA2B8),
+                                maxLines = 1,
+                            )
+                            if (liveBehindMs >= 30_000L) {
+                                Text(
+                                    text = "$currentClock  •  -${formatBehindLiveLabel(liveBehindMs)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = TiviMateFocusAccent,
+                                    maxLines = 1,
+                                )
+                            } else if (!isDockedSplitMode && canTimeshiftLive) {
+                                Text(
+                                    text = stringResource(R.string.live_timeshift_supported_hint),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = Color(0xFF7B92AA),
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                text = currentClock,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = Color.White.copy(alpha = 0.88f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    val displayFraction = when {
+                        showLivePauseBufferBar -> 0f
+                        showEpgProgressBar && currentEpgProgram != null -> currentEpgProgram.progressFraction(safeLiveNowMs)
+                        else -> liveFraction
                     }
                     SlimPlayerSeekBar(
-                        fraction = if (showLivePauseBufferBar) 0f else liveFraction,
+                        fraction = displayFraction,
                         bufferedFraction = liveTvBufferedFraction,
                         enabled = canTimeshiftLive,
-                        activeStartColor = if (isLiveAtEdge) LivePulseRed.copy(alpha = 0.72f) else MaterialTheme.colorScheme.primary,
-                        activeEndColor = if (isLiveAtEdge) LivePulseRed else MaterialTheme.colorScheme.secondary,
-                        thumbRingColor = if (isLiveAtEdge) LivePulseRed else MaterialTheme.colorScheme.secondary,
+                        activeStartColor = TiviMateFocusAccent,
+                        activeEndColor = TiviMateFocusAccent,
+                        thumbRingColor = TiviMateHighlightBar,
                         isDragging = isDraggingLiveTimeline,
                         compact = isDockedSplitMode,
                         dpadStepFraction = liveStepFraction,
                         dpadCommitDelayMs = 900L,
                         onDpadInteraction = onSeekBarInteraction,
-                        upFocusRequester = playPauseFocusRequester,
+                        downFocusRequester = playPauseFocusRequester,
                         seekBarFocusRequester = seekBarFocusRequester,
                         onValueChange = { f ->
                             onLiveTimelineChange(liveWindowStartMs + (f * safeLiveWindowDurationMs).toLong())
@@ -818,11 +946,11 @@ internal fun PlayerBottomDock(
                             Text(
                                 text = FormatUtils.formatDuration(shownPos),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = Color.White,
                             )
                             if (isTv && bufferedAheadMs >= 2_000L) {
                                 Text(
@@ -832,8 +960,8 @@ internal fun PlayerBottomDock(
                                         "• +${FormatUtils.formatDuration(bufferedAheadMs)}"
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Medium,
                                         fontFeatureSettings = "tnum",
                                     ),
                                     color = TiviMateBufferFill,
@@ -848,19 +976,19 @@ internal fun PlayerBottomDock(
                             Text(
                                 text = "-${FormatUtils.formatDuration(remaining)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.sp,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = Color.White.copy(alpha = 0.56f),
+                                color = Color(0xFF8AA0B6),
                             )
                             Text(
                                 text = "/ ${FormatUtils.formatDuration(durationMs)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = Color(0xFFD6E3F0),
                             )
                         }
                     }
@@ -871,15 +999,15 @@ internal fun PlayerBottomDock(
                         fraction = vodFraction,
                         bufferedFraction = vodBufferedFraction,
                         enabled = true,
-                        activeStartColor = MaterialTheme.colorScheme.primary,
-                        activeEndColor = MaterialTheme.colorScheme.secondary,
-                        thumbRingColor = MaterialTheme.colorScheme.primary,
+                        activeStartColor = TiviMateFocusAccent,
+                        activeEndColor = TiviMateFocusAccent,
+                        thumbRingColor = TiviMateHighlightBar,
                         isDragging = isDraggingSlider,
                         compact = isDockedSplitMode,
                         dpadStepFraction = vodStepFraction,
                         dpadCommitDelayMs = 550L,
                         onDpadInteraction = onSeekBarInteraction,
-                        upFocusRequester = playPauseFocusRequester,
+                        downFocusRequester = playPauseFocusRequester,
                         seekBarFocusRequester = seekBarFocusRequester,
                         onValueChange = { f -> onSliderChange((f * durationMs).toLong()) },
                         onValueChangeFinished = onSliderFinish,
@@ -887,200 +1015,310 @@ internal fun PlayerBottomDock(
                             .fillMaxWidth()
                             .testTag("player_seek_slider"),
                     )
-                } else if (!isDockedSplitMode) {
-                    // Cinematic Live Horizon bar fallback
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        LivePulseBadge(label = stringResource(R.string.player_live_now))
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            LivePulseRed.copy(alpha = 0.35f),
-                                            LivePulseRed,
-                                            MaterialTheme.colorScheme.primary,
-                                        )
-                                    )
-                                ),
-                        )
-                        Text(
-                            text = "Anlık yayın",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1,
-                        )
-                    }
                 }
 
-                // Compact unified bottom action strip: left chips in weight(1f) Row, right speed pill always pinned flush right
+                if (!isDockedSplitMode) {
+                    HorizontalDivider(
+                        color = TiviMateDivider.copy(alpha = 0.7f),
+                        thickness = 0.75.dp,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                    )
+                }
+
+                // SECTION 3: Authentic TiviMate v5.x Unified Horizontal Bottom Control Row
+                // Transport controls (Prev / Rewind / Play-Pause / Forward / Next) + Action chips all inline!
+                val controlScrollState = rememberScrollState()
+                val upToSeekMod = if (seekBarFocusRequester != null) {
+                    Modifier.focusProperties { up = seekBarFocusRequester }
+                } else {
+                    Modifier
+                }
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(controlScrollState),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (isDockedSplitMode) 2.dp else 4.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(if (isDockedSplitMode) 4.dp else 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (showChannelsButton && onOpenChannels != null) {
-                            DockActionChip(
-                                icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                                label = stringResource(R.string.channel_drawer_button_label),
-                                contentDescription = stringResource(R.string.cd_channel_list),
-                                highlighted = false,
-                                onClick = onOpenChannels,
-                                modifier = Modifier.testTag("player_channels_dock_button"),
-                            )
-                        }
-
-                        if (showEpgButton && onToggleEpgDrawer != null && !isDockedSplitMode) {
-                            DockActionChip(
-                                icon = Icons.Rounded.EventNote,
-                                label = stringResource(R.string.epg_button_label),
-                                contentDescription = stringResource(R.string.cd_toggle_epg),
-                                highlighted = epgDrawerOpen,
-                                onClick = onToggleEpgDrawer,
-                                modifier = Modifier.testTag("player_epg_button"),
-                            )
-                        }
-
-                        DockActionChip(
-                            icon = if (hasSubtitles) Icons.Rounded.Subtitles else Icons.Rounded.Translate,
-                            label = langLabel,
-                            contentDescription = stringResource(R.string.cd_language),
-                            highlighted = false,
-                            onClick = onOpenTracks,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .testTag("player_language_button"),
-                        )
-
-                        DockActionChip(
-                            icon = Icons.Rounded.AspectRatio,
-                            label = aspectLabel,
-                            contentDescription = stringResource(R.string.cd_aspect),
-                            highlighted = aspectHighlighted,
-                            onClick = onCycleAspect,
-                            modifier = Modifier.testTag("player_aspect_button"),
-                        )
-
-                        if (canTimeshiftLive && onOpenTimeJump != null) {
-                            DockActionChip(
-                                icon = Icons.Rounded.Schedule,
-                                label = stringResource(R.string.live_time_jump_button),
-                                contentDescription = stringResource(R.string.cd_live_time_jump),
-                                highlighted = isCatchUpActive,
-                                onClick = onOpenTimeJump,
-                                modifier = Modifier.testTag("player_time_jump_button"),
-                            )
-                        }
-
-                        if (isCatchUpActive && onReturnToLive != null) {
-                            val returnInteraction = remember { MutableInteractionSource() }
-                            val returnFocused by returnInteraction.collectIsFocusedAsState()
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clickable(
-                                        interactionSource = returnInteraction,
-                                        indication = null,
-                                        onClick = onReturnToLive,
-                                    )
-                                    .testTag("player_return_live_button"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Surface(
-                                    modifier = Modifier
-                                        .height(DockChipHeight)
-                                        .clip(DockChipShape)
-                                        .indication(returnInteraction, ripple(bounded = true)),
-                                    shape = DockChipShape,
-                                    color = LivePulseRed.copy(alpha = 0.88f),
-                                    border = BorderStroke(
-                                        width = if (returnFocused) 1.75.dp else 1.dp,
-                                        color = if (returnFocused) Color(0xFFF3F6FC) else Color.White.copy(alpha = 0.22f),
-                                    ),
+                    // Prev Channel / Episode
+                    TiviMateTransportButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        contentDescription = stringResource(R.string.cd_prev_channel),
+                        onClick = onPreviousChannel,
+                        modifier = Modifier
+                            .then(if (prevButtonFocusRequester != null) Modifier.focusRequester(prevButtonFocusRequester) else Modifier)
+                            .then(upToSeekMod)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                                    onLeftFromPrev != null
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LiveTv,
-                                            contentDescription = stringResource(R.string.catchup_return_live),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.catchup_return_live),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            ),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                        )
-                                    }
+                                    onLeftFromPrev()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .testTag("player_prev_button"),
+                    )
+
+                    if (canSeekTransport) {
+                        TiviMateTransportButton(
+                            icon = Icons.Rounded.Replay10,
+                            contentDescription = stringResource(R.string.cd_rewind),
+                            onClick = onRewindStep,
+                            modifier = Modifier
+                                .then(if (rewindButtonFocusRequester != null) Modifier.focusRequester(rewindButtonFocusRequester) else Modifier)
+                                .then(upToSeekMod),
+                        )
+                    }
+
+                    // Clean, flat TiviMate Play / Pause button (no floating center circle, no weird pattern)
+                    TiviMateTransportButton(
+                        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_play_pause),
+                        primary = true,
+                        isBuffering = isBuffering,
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier
+                            .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
+                            .then(upToSeekMod)
+                            .testTag("player_play_pause_button"),
+                    )
+
+                    if (canSeekTransport) {
+                        TiviMateTransportButton(
+                            icon = Icons.Rounded.Forward10,
+                            contentDescription = stringResource(R.string.cd_forward),
+                            onClick = onForwardStep,
+                            modifier = Modifier
+                                .then(if (forwardButtonFocusRequester != null) Modifier.focusRequester(forwardButtonFocusRequester) else Modifier)
+                                .then(upToSeekMod),
+                        )
+                    }
+
+                    // Next Channel / Episode
+                    TiviMateTransportButton(
+                        icon = Icons.Rounded.SkipNext,
+                        contentDescription = stringResource(R.string.cd_next_channel),
+                        onClick = onNextChannel,
+                        modifier = Modifier
+                            .then(if (nextButtonFocusRequester != null) Modifier.focusRequester(nextButtonFocusRequester) else Modifier)
+                            .then(upToSeekMod)
+                            .testTag("player_next_button"),
+                    )
+
+                    // Subtle TiviMate vertical hairline separating transport from quick actions
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(TiviMateDivider),
+                    )
+
+                    if (showChannelsButton && onOpenChannels != null) {
+                        DockActionChip(
+                            icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                            label = stringResource(R.string.channel_drawer_button_label),
+                            contentDescription = stringResource(R.string.cd_channel_list),
+                            highlighted = false,
+                            onClick = onOpenChannels,
+                            modifier = upToSeekMod.testTag("player_channels_dock_button"),
+                        )
+                    }
+
+                    if (showEpgButton && onToggleEpgDrawer != null && !isDockedSplitMode) {
+                        DockActionChip(
+                            icon = Icons.Rounded.EventNote,
+                            label = stringResource(R.string.epg_button_label),
+                            contentDescription = stringResource(R.string.cd_toggle_epg),
+                            highlighted = epgDrawerOpen,
+                            onClick = onToggleEpgDrawer,
+                            modifier = upToSeekMod.testTag("player_epg_button"),
+                        )
+                    }
+
+                    DockActionChip(
+                        icon = if (hasSubtitles) Icons.Rounded.Subtitles else Icons.Rounded.Translate,
+                        label = langLabel,
+                        contentDescription = stringResource(R.string.cd_language),
+                        highlighted = langHighlighted,
+                        onClick = onOpenTracks,
+                        modifier = upToSeekMod.testTag("player_language_button"),
+                    )
+
+                    DockActionChip(
+                        icon = Icons.Rounded.AspectRatio,
+                        label = aspectLabel,
+                        contentDescription = stringResource(R.string.cd_aspect),
+                        highlighted = aspectHighlighted,
+                        onClick = onCycleAspect,
+                        modifier = upToSeekMod.testTag("player_aspect_button"),
+                    )
+
+                    if (canTimeshiftLive && onOpenTimeJump != null) {
+                        DockActionChip(
+                            icon = Icons.Rounded.Schedule,
+                            label = stringResource(R.string.live_time_jump_button),
+                            contentDescription = stringResource(R.string.cd_live_time_jump),
+                            highlighted = isCatchUpActive,
+                            onClick = onOpenTimeJump,
+                            modifier = upToSeekMod.testTag("player_time_jump_button"),
+                        )
+                    }
+
+                    if (isCatchUpActive && onReturnToLive != null) {
+                        val returnInteraction = remember { MutableInteractionSource() }
+                        val returnFocused by returnInteraction.collectIsFocusedAsState()
+                        Box(
+                            modifier = upToSeekMod
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    interactionSource = returnInteraction,
+                                    indication = null,
+                                    onClick = onReturnToLive,
+                                )
+                                .testTag("player_return_live_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .height(DockChipHeight)
+                                    .clip(DockChipShape)
+                                    .indication(returnInteraction, ripple(bounded = true)),
+                                shape = DockChipShape,
+                                color = if (returnFocused) TiviMateHighlightBar else LivePulseRed.copy(alpha = 0.85f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LiveTv,
+                                        contentDescription = stringResource(R.string.catchup_return_live),
+                                        tint = if (returnFocused) TiviMateHighlightContent else Color.White,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.catchup_return_live),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = if (returnFocused) TiviMateHighlightContent else Color.White,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
-
-                        if (isSeekableVod && isLandscape && !isDockedSplitMode) {
-                            DockActionChip(
-                                icon = Icons.Rounded.Speed,
-                                label = formatPlaybackSpeed(playbackSpeed),
-                                contentDescription = stringResource(R.string.cd_playback_speed),
-                                highlighted = playbackSpeed != 1f,
-                                onClick = onCycleSpeed,
-                                modifier = Modifier.testTag("player_playback_speed_button"),
-                            )
-                        }
                     }
 
-                    if (videoQualityText.isNotBlank()) {
+                    if (isSeekableVod && !isDockedSplitMode) {
+                        DockActionChip(
+                            icon = Icons.Rounded.Speed,
+                            label = formatPlaybackSpeed(playbackSpeed),
+                            contentDescription = stringResource(R.string.cd_playback_speed),
+                            highlighted = playbackSpeed != 1f,
+                            onClick = onCycleSpeed,
+                            modifier = upToSeekMod.testTag("player_playback_speed_button"),
+                        )
+                    }
+
+                    if (isDockedSplitMode && videoQualityText.isNotBlank()) {
+                        Spacer(Modifier.width(4.dp))
                         VideoQualityPill(
-                            qualityText = if (isDockedSplitMode) {
-                                videoQualityText
-                                    .replace(" • ", "·")
-                                    .replace(" FPS", "fps")
-                            } else {
-                                videoQualityText
-                            },
+                            qualityText = videoQualityText.replace(" • ", "·").replace(" FPS", "fps"),
                             modifier = Modifier.testTag("player_quality_pill"),
                         )
                     }
-
-                    if (activeAudioCodec.isNotBlank() && (isTv || (isLandscape && !isDockedSplitMode))) {
-                        Text(
-                            text = activeAudioCodec,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = Color(0xFF9AB0C7),
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                    }
-
-                    NetworkSpeedPill(
-                        speedText = networkSpeedText,
-                        modifier = Modifier.testTag("player_speed_pill"),
-                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TiviMateTransportButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    isBuffering: Boolean = false,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val containerColor = when {
+        isFocused -> TiviMateHighlightBar
+        primary -> Color(0xFF1D2C3E)
+        else -> Color.Transparent
+    }
+    val iconColor = when {
+        isFocused -> TiviMateHighlightContent
+        primary -> Color.White
+        else -> Color(0xFFD6E3F0)
+    }
+
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = if (primary) 44.dp else 40.dp, height = 36.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(containerColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isBuffering && primary) {
+                CircularProgressIndicator(
+                    color = iconColor,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp),
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = iconColor,
+                    modifier = Modifier.size(if (primary) 24.dp else 21.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TiviMateTechBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(3.dp),
+        color = Color(0xFF15202D),
+        border = BorderStroke(0.75.dp, Color(0xFF283B50)),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = Color(0xFFABC0D6),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+        )
     }
 }
 
@@ -1101,6 +1339,7 @@ internal fun SlimPlayerSeekBar(
     dpadCommitDelayMs: Long = 550L,
     onDpadInteraction: () -> Unit = {},
     upFocusRequester: FocusRequester? = null,
+    downFocusRequester: FocusRequester? = null,
     seekBarFocusRequester: FocusRequester? = null,
 ) {
     val clamped = fraction.coerceIn(0f, 1f)
@@ -1134,37 +1373,37 @@ internal fun SlimPlayerSeekBar(
     val activeVisual = isDragging || isFocused
 
     val trackHeight by animateDpAsState(
-        targetValue = if (activeVisual) 5.5.dp else 3.dp,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (activeVisual) 5.dp else 3.5.dp,
+        animationSpec = tween(durationMillis = 100),
         label = "seek_track_height",
     )
     val thumbOuterRadius by animateDpAsState(
-        targetValue = if (activeVisual) 8.5.dp else 5.5.dp,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (activeVisual) 7.5.dp else 5.dp,
+        animationSpec = tween(durationMillis = 100),
         label = "seek_thumb_outer",
     )
     val thumbInnerRadius by animateDpAsState(
-        targetValue = if (activeVisual) 5.5.dp else 3.8.dp,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (activeVisual) 5.dp else 3.5.dp,
+        animationSpec = tween(durationMillis = 100),
         label = "seek_thumb_inner",
     )
     val glowRadius by animateDpAsState(
-        targetValue = if (activeVisual) 14.dp else 8.5.dp,
-        animationSpec = tween(durationMillis = 140),
+        targetValue = if (activeVisual) 11.dp else 6.dp,
+        animationSpec = tween(durationMillis = 100),
         label = "seek_thumb_glow",
     )
 
-    val focusBorderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.88f)
+    val focusBorderColor = TiviMateHighlightBar.copy(alpha = 0.85f)
 
     Box(
         modifier = modifier
-            .height(if (compact) 20.dp else 30.dp)
-            .clip(RoundedCornerShape(50))
+            .height(if (compact) 20.dp else 28.dp)
+            .clip(RoundedCornerShape(4.dp))
             .then(
                 if (isFocused && enabled) {
                     Modifier
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .border(1.5.dp, focusBorderColor, RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(1.25.dp, focusBorderColor, RoundedCornerShape(4.dp))
                 } else {
                     Modifier
                 }
@@ -1173,6 +1412,9 @@ internal fun SlimPlayerSeekBar(
             .focusProperties {
                 if (upFocusRequester != null) {
                     up = upFocusRequester
+                }
+                if (downFocusRequester != null) {
+                    down = downFocusRequester
                 }
             }
             .onPreviewKeyEvent { event ->
@@ -1488,23 +1730,22 @@ internal fun VideoQualityPill(
     qualityText: String,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(Color.White.copy(alpha = 0.07f))
-            .padding(horizontal = 7.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(3.dp),
+        color = Color(0xFF15202D),
+        border = BorderStroke(0.75.dp, Color(0xFF283B50)),
     ) {
         Text(
             text = qualityText,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
             ),
-            color = Color(0xFFB5C7DC),
+            color = Color(0xFFC2D4E6),
             maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
         )
     }
 }
@@ -1514,30 +1755,34 @@ internal fun NetworkSpeedPill(
     speedText: String,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(Color.White.copy(alpha = 0.07f))
-            .padding(horizontal = 7.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(3.dp),
+        color = Color(0xFF15202D),
+        border = BorderStroke(0.75.dp, Color(0xFF283B50)),
     ) {
-        Icon(
-            imageVector = Icons.Rounded.ArrowDownward,
-            contentDescription = "Anlık indirme hızı",
-            tint = Color(0xFF7EC4FF),
-            modifier = Modifier.size(13.dp),
-        )
-        Text(
-            text = speedText,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-            ),
-            color = Color(0xFFB5C7DC),
-            maxLines = 1,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowDownward,
+                contentDescription = "Anlık indirme hızı",
+                tint = Color(0xFF7EC4FF),
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = speedText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = Color(0xFFC2D4E6),
+                maxLines = 1,
+            )
+        }
     }
 }
 

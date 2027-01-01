@@ -97,6 +97,7 @@ import com.example.ui.components.CategoryRowCard
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.LiveChannelGridCard
 import com.example.ui.components.LocalNavigationRailFocusRequester
+import com.example.ui.components.LocalSidebarFocusBridge
 import com.example.ui.components.PosterMediaCard
 import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.components.TiviMateTopHeaderBar
@@ -113,7 +114,7 @@ private const val BROWSE_PAGE_SIZE = 120
 private const val BROWSE_ALL_ID = "__ALL__"
 private const val GRID_KEY_PREFIX = "grow::"
 private const val DEFAULT_CAT_KEY = "__CAT_LIST__"
-private const val CATEGORY_FOCUS_SETTLE_DELAY_MS = 480L
+private const val CATEGORY_FOCUS_SETTLE_DELAY_MS = 260L
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -779,21 +780,92 @@ fun CatalogBrowseScreen(
                     }
                 }
 
-                // When user clicks a category, immediately transfer D-pad focus into the right content grid
+                val resolveVisibleCategoryRequester: () -> FocusRequester? = remember(
+                    splitCategoryListState,
+                    categoryFocusRequesters,
+                    selectedCatRowKey,
+                ) {
+                    {
+                        val visible = splitCategoryListState.layoutInfo.visibleItemsInfo
+                        val activeReq = categoryFocusRequesters[selectedCatRowKey]
+                        var activeVisible = false
+                        if (activeReq != null) {
+                            for (i in 0 until visible.size) {
+                                if (visible[i].key == selectedCatRowKey) {
+                                    activeVisible = true
+                                    break
+                                }
+                            }
+                        }
+                        if (activeVisible) {
+                            activeReq
+                        } else {
+                            var fallback: FocusRequester? = null
+                            for (i in 0 until visible.size) {
+                                val req = categoryFocusRequesters[visible[i].key as? String]
+                                if (req != null) {
+                                    fallback = req
+                                    break
+                                }
+                            }
+                            fallback ?: activeReq
+                        }
+                    }
+                }
+
+                val focusFirstVisibleContentItem: () -> Boolean = remember(
+                    splitGridListState,
+                    itemFocusRequesters,
+                    displayed,
+                    lastSelectedItemId,
+                ) {
+                    {
+                        val visible = splitGridListState.layoutInfo.visibleItemsInfo
+                        var firstVisibleReq: FocusRequester? = null
+                        for (i in 0 until visible.size) {
+                            val keyStr = visible[i].key.toString()
+                            if (keyStr.startsWith(GRID_KEY_PREFIX)) {
+                                val anchorId = extractAnchorItemId(keyStr)
+                                val req = itemFocusRequesters[anchorId]
+                                if (req != null) {
+                                    firstVisibleReq = req
+                                    break
+                                }
+                            }
+                        }
+                        val targetReq = firstVisibleReq
+                            ?: displayed.firstNotNullOfOrNull { itemFocusRequesters[it.id] }
+                        targetReq != null && runCatching { targetReq.requestFocus() }.isSuccess
+                    }
+                }
+
+                // Register active category row with the overlay SidebarFocusBridge so pressing
+                // D-pad Right on the left menu glides straight onto the exact active category in 0ms.
+                val sidebarFocusBridge = LocalSidebarFocusBridge.current
+                DisposableEffect(sidebarFocusBridge, resolveVisibleCategoryRequester) {
+                    val handler: () -> Boolean = {
+                        val req = resolveVisibleCategoryRequester()
+                        req != null && runCatching { req.requestFocus() }.isSuccess
+                    }
+                    sidebarFocusBridge?.requestPrimaryContentFocus = handler
+                    onDispose {
+                        if (sidebarFocusBridge?.requestPrimaryContentFocus === handler) {
+                            sidebarFocusBridge.requestPrimaryContentFocus = null
+                        }
+                    }
+                }
+
+                // When user clicks or presses Right on a pending category, immediately transfer focus
+                // into the first visible item on the right content pane as soon as it mounts.
                 LaunchedEffect(pendingFocusContentTick, selectedCategoryKey, displayed.firstOrNull()?.id) {
                     if (pendingFocusContentTick == 0 || isOverlayOpen) return@LaunchedEffect
                     if (selectedCategoryKey != focusedCategoryKey || displayed.isEmpty()) return@LaunchedEffect
-                    for (attempt in 0 until 8) {
-                        val firstVisible = splitGridListState.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.key.toString().startsWith("srow_") }
-                        val visibleId = firstVisible?.let { extractAnchorItemId(it.key.toString()) }.orEmpty()
-                        val targetReq = visibleId.takeIf { it.isNotBlank() }?.let { itemFocusRequesters[it] }
-                            ?: displayed.firstNotNullOfOrNull { itemFocusRequesters[it.id] }
-                        if (targetReq != null && runCatching { targetReq.requestFocus() }.isSuccess) {
+                    for (attempt in 0 until 6) {
+                        if (focusFirstVisibleContentItem()) {
                             pendingFocusContentTick = 0
                             return@LaunchedEffect
                         }
-                        delay(20L)
+                        delay(16L)
                     }
                     pendingFocusContentTick = 0
                 }
@@ -927,7 +999,7 @@ fun CatalogBrowseScreen(
                                                         openCategoryAndFocusContent(BROWSE_ALL_ID)
                                                         true
                                                     } else {
-                                                        false
+                                                        focusFirstVisibleContentItem()
                                                     }
                                                 }
                                                 KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -986,7 +1058,7 @@ fun CatalogBrowseScreen(
                                                         openCategoryAndFocusContent(key)
                                                         true
                                                     } else {
-                                                        false
+                                                        focusFirstVisibleContentItem()
                                                     }
                                                 }
                                                 KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1032,6 +1104,7 @@ fun CatalogBrowseScreen(
                             .weight(1f)
                             .fillMaxHeight(),
                     ) {
+                    val splitRows = remember(displayed, cols) { displayed.chunked(cols) }
                     LazyColumn(
                         state = splitGridListState,
                         modifier = Modifier.fillMaxSize(),
@@ -1095,8 +1168,7 @@ fun CatalogBrowseScreen(
                                 )
                             }
                         } else {
-                            val rows = displayed.chunked(cols)
-                            itemsIndexed(rows, key = { _, row -> GRID_KEY_PREFIX + row.first().id }) { rowIndex, rowItems ->
+                            itemsIndexed(splitRows, key = { _, row -> GRID_KEY_PREFIX + row.first().id }) { rowIndex, rowItems ->
                                 val rowKey = GRID_KEY_PREFIX + rowItems.first().id
                                 Row(
                                     modifier = Modifier
@@ -1129,17 +1201,6 @@ fun CatalogBrowseScreen(
                                         DisposableEffect(item.id, itemRequester) {
                                             itemFocusRequesters[item.id] = itemRequester
                                             onDispose { itemFocusRequesters.remove(item.id, itemRequester) }
-                                        }
-                                        val resolveVisibleCategoryRequester = {
-                                            val visibleKeys = splitCategoryListState.layoutInfo.visibleItemsInfo.map { it.key }
-                                            val activeReq = categoryFocusRequesters[selectedCatRowKey]
-                                            if (activeReq != null && visibleKeys.any { it == selectedCatRowKey }) {
-                                                activeReq
-                                            } else {
-                                                visibleKeys.firstNotNullOfOrNull { k ->
-                                                    categoryFocusRequesters[k as? String]
-                                                }
-                                            }
                                         }
                                         val cardFocusMod = Modifier
                                             .focusRequester(itemRequester)

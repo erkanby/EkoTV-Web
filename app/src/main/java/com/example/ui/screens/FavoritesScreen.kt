@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.view.KeyEvent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +41,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,10 +53,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +78,9 @@ import com.example.ui.components.ChannelCard
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.LiveChannelGridCard
 import com.example.ui.components.LocalNavigationRailFocusRequester
+import com.example.ui.components.LocalSidebarFocusBridge
 import com.example.ui.components.PosterMediaCard
+import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.components.TiviMateTopHeaderBar
 import com.example.ui.theme.TiviMateDivider
 import com.example.ui.theme.TiviMateFocusAccent
@@ -96,6 +109,7 @@ private data class FavoriteGroupSpec(
     val items: List<ChannelItem>,
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FavoritesScreen(
     channelsState: UiState<List<ChannelItem>>,
@@ -112,12 +126,13 @@ fun FavoritesScreen(
 ) {
     var selectedSectionKey by rememberSaveable { mutableStateOf(MyListSection.ALL.key) }
     var pendingFocusSectionKey by remember { mutableStateOf<String?>(null) }
+    var pendingFocusRightTick by remember { mutableIntStateOf(0) }
 
     // Debounce focus-driven section switching in the 2-pane TiviMate layout so rapid Up/Down feels effortless
     LaunchedEffect(pendingFocusSectionKey) {
         val pending = pendingFocusSectionKey ?: return@LaunchedEffect
         if (pending == selectedSectionKey) return@LaunchedEffect
-        delay(140L)
+        delay(160L)
         selectedSectionKey = pending
     }
 
@@ -182,6 +197,7 @@ fun FavoritesScreen(
     val myListSeries = myListGrouped.third
 
     val navRailFocusRequester = LocalNavigationRailFocusRequester.current
+    val sidebarFocusBridge = LocalSidebarFocusBridge.current
 
     BoxWithConstraints(
         modifier = modifier
@@ -192,7 +208,7 @@ fun FavoritesScreen(
         val useSplitLayout = maxWidth >= 680.dp || isCompactLandscape
 
         if (useSplitLayout) {
-            // Authentic TiviMate v5.x "Listem" 2-pane split layout (Left category rail + Right content pane)
+            // Authentic TiviMate v5.x "Listem" 2-pane split layout with instant 0ms LEFT/RIGHT focus handoff
             val leftPaneWidth = if (isCompactLandscape) 210.dp else 238.dp
             val rightPaneWidth = (maxWidth - leftPaneWidth - 1.dp).coerceAtLeast(300.dp)
             val rightPad = if (isCompactLandscape) 14.dp else 20.dp
@@ -201,6 +217,82 @@ fun FavoritesScreen(
                 .toInt()
                 .coerceIn(3, 7)
 
+            val sectionFocusRequesters = remember { MyListSection.entries.associateWith { FocusRequester() } }
+            val rightContentRequesters = remember { mutableMapOf<String, FocusRequester>() }
+
+            val activeSectionRequester = sectionFocusRequesters.getValue(selectedSection)
+
+            val activeOrderedIds = remember(selectedSection, myListLive, myListMovies, myListSeries, historyAllItems) {
+                when (selectedSection) {
+                    MyListSection.ALL -> (myListLive + myListMovies + myListSeries).map { it.id }
+                    MyListSection.LIVE -> myListLive.map { it.id }
+                    MyListSection.MOVIES -> myListMovies.map { it.id }
+                    MyListSection.SERIES -> myListSeries.map { it.id }
+                    MyListSection.HISTORY -> historyAllItems.map { it.id }
+                }
+            }
+
+            val focusRightFirstItem: () -> Boolean = remember(activeOrderedIds, rightContentRequesters) {
+                {
+                    val target = activeOrderedIds.firstNotNullOfOrNull { rightContentRequesters[it] }
+                    target != null && runCatching { target.requestFocus() }.isSuccess
+                }
+            }
+
+            // Connect Sidebar D-pad Right straight onto the active Listem section in 0ms
+            DisposableEffect(sidebarFocusBridge, activeSectionRequester) {
+                val handler: () -> Boolean = {
+                    runCatching { activeSectionRequester.requestFocus() }.isSuccess
+                }
+                sidebarFocusBridge?.requestPrimaryContentFocus = handler
+                onDispose {
+                    if (sidebarFocusBridge?.requestPrimaryContentFocus === handler) {
+                        sidebarFocusBridge.requestPrimaryContentFocus = null
+                    }
+                }
+            }
+
+            LaunchedEffect(pendingFocusRightTick, selectedSectionKey, activeOrderedIds.firstOrNull()) {
+                if (pendingFocusRightTick == 0) return@LaunchedEffect
+                for (attempt in 0 until 6) {
+                    if (focusRightFirstItem()) {
+                        pendingFocusRightTick = 0
+                        return@LaunchedEffect
+                    }
+                    delay(16L)
+                }
+                pendingFocusRightTick = 0
+            }
+
+            val rightItemLeftMod: @Composable (Boolean, String) -> Modifier = { isFirstCol, itemId ->
+                val itemReq = remember(itemId) { FocusRequester() }
+                DisposableEffect(itemId, itemReq) {
+                    rightContentRequesters[itemId] = itemReq
+                    onDispose { rightContentRequesters.remove(itemId, itemReq) }
+                }
+                Modifier
+                    .focusRequester(itemReq)
+                    .focusProperties {
+                        if (isFirstCol) {
+                            left = activeSectionRequester
+                        }
+                    }
+                    .onPreviewKeyEvent { event ->
+                        if (isFirstCol &&
+                            event.type == KeyEventType.KeyDown &&
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                        ) {
+                            runCatching { activeSectionRequester.requestFocus() }.isSuccess
+                        } else {
+                            false
+                        }
+                    }
+            }
+
+            CompositionLocalProvider(
+                LocalOverscrollFactory provides null,
+                LocalBringIntoViewSpec provides SteadyListBringIntoViewSpec,
+            ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 // Left recessed TiviMate category list
                 Column(
@@ -239,10 +331,35 @@ fun FavoritesScreen(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
 
-                    val leftFocusModifier = Modifier.focusProperties {
-                        if (navRailFocusRequester != null) {
-                            left = navRailFocusRequester
-                        }
+                    fun buildSectionFocusMod(section: MyListSection): Modifier {
+                        val req = sectionFocusRequesters.getValue(section)
+                        return Modifier
+                            .focusRequester(req)
+                            .focusProperties {
+                                if (navRailFocusRequester != null) {
+                                    left = navRailFocusRequester
+                                }
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (event.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                        navRailFocusRequester != null &&
+                                            runCatching { navRailFocusRequester.requestFocus() }.isSuccess
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                        pendingFocusSectionKey = null
+                                        if (selectedSectionKey != section.key) {
+                                            selectedSectionKey = section.key
+                                            pendingFocusRightTick++
+                                            true
+                                        } else {
+                                            focusRightFirstItem()
+                                        }
+                                    }
+                                    else -> false
+                                }
+                            }
                     }
 
                     val myListSections = listOf(
@@ -269,11 +386,12 @@ fun FavoritesScreen(
                                 onClick = {
                                     pendingFocusSectionKey = null
                                     selectedSectionKey = section.key
+                                    pendingFocusRightTick++
                                 },
                                 onFocused = {
                                     pendingFocusSectionKey = section.key
                                 },
-                                cardFocusModifier = leftFocusModifier,
+                                cardFocusModifier = buildSectionFocusMod(section),
                                 modifier = Modifier.testTag("mylist_section_${section.key}"),
                             )
                         }
@@ -295,11 +413,12 @@ fun FavoritesScreen(
                                 onClick = {
                                     pendingFocusSectionKey = null
                                     selectedSectionKey = MyListSection.HISTORY.key
+                                    pendingFocusRightTick++
                                 },
                                 onFocused = {
                                     pendingFocusSectionKey = MyListSection.HISTORY.key
                                 },
-                                cardFocusModifier = leftFocusModifier,
+                                cardFocusModifier = buildSectionFocusMod(MyListSection.HISTORY),
                                 modifier = Modifier.testTag("mylist_section_history"),
                             )
                         }
@@ -403,6 +522,7 @@ fun FavoritesScreen(
                                                 channel = channel,
                                                 channelNumber = index + 1,
                                                 compact = isCompactLandscape,
+                                                cardFocusModifier = rightItemLeftMod(true, channel.id),
                                                 onPlay = { onPlayChannel(channel) },
                                                 onToggleFavorite = { onToggleFavorite(channel) },
                                             )
@@ -424,6 +544,7 @@ fun FavoritesScreen(
                                             cols = posterCols,
                                             onPlayChannel = onPlayChannel,
                                             onToggleFavorite = onToggleFavorite,
+                                            itemFocusModifierProvider = rightItemLeftMod,
                                         )
                                     }
                                     if (myListSeries.isNotEmpty()) {
@@ -444,6 +565,7 @@ fun FavoritesScreen(
                                             cols = posterCols,
                                             onPlayChannel = onPlayChannel,
                                             onToggleFavorite = onToggleFavorite,
+                                            itemFocusModifierProvider = rightItemLeftMod,
                                         )
                                     }
                                 }
@@ -466,6 +588,7 @@ fun FavoritesScreen(
                                             channel = channel,
                                             channelNumber = index + 1,
                                             compact = isCompactLandscape,
+                                            cardFocusModifier = rightItemLeftMod(true, channel.id),
                                             onPlay = { onPlayChannel(channel) },
                                             onToggleFavorite = { onToggleFavorite(channel) },
                                         )
@@ -489,6 +612,7 @@ fun FavoritesScreen(
                                         cols = posterCols,
                                         onPlayChannel = onPlayChannel,
                                         onToggleFavorite = onToggleFavorite,
+                                        itemFocusModifierProvider = rightItemLeftMod,
                                     )
                                 }
                             }
@@ -509,6 +633,7 @@ fun FavoritesScreen(
                                         cols = posterCols,
                                         onPlayChannel = onPlayChannel,
                                         onToggleFavorite = onToggleFavorite,
+                                        itemFocusModifierProvider = rightItemLeftMod,
                                     )
                                 }
                             }
@@ -530,6 +655,7 @@ fun FavoritesScreen(
                                         onPlayChannel = onPlayChannel,
                                         onToggleFavorite = onToggleFavorite,
                                         onClearProgress = onClearProgress,
+                                        itemFocusModifierProvider = rightItemLeftMod,
                                     )
                                 }
                             }
@@ -537,6 +663,7 @@ fun FavoritesScreen(
                     }
                 }
             }
+            } // end CompositionLocalProvider
         } else {
             // Narrow portrait phone layout: clean flat TiviMate top bar + Listem / Geçmiş tabs + filter strip
             var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -799,6 +926,7 @@ private fun LazyListScope.favoritePosterGridItems(
     cols: Int,
     onPlayChannel: (ChannelItem) -> Unit,
     onToggleFavorite: (ChannelItem) -> Unit,
+    itemFocusModifierProvider: (@Composable (Boolean, String) -> Modifier)? = null,
 ) {
     val rows = itemsList.chunked(cols)
     items(
@@ -809,11 +937,12 @@ private fun LazyListScope.favoritePosterGridItems(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            rowItems.forEach { channel ->
+            rowItems.forEachIndexed { colIndex, channel ->
                 PosterMediaCard(
                     channel = channel,
                     onClick = { onPlayChannel(channel) },
                     onToggleFavorite = { onToggleFavorite(channel) },
+                    cardFocusModifier = itemFocusModifierProvider?.invoke(colIndex == 0, channel.id) ?: Modifier,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -832,6 +961,7 @@ private fun LazyListScope.favoriteChannelCardItems(
     onPlayChannel: (ChannelItem) -> Unit,
     onToggleFavorite: (ChannelItem) -> Unit,
     onClearProgress: (ChannelItem) -> Unit,
+    itemFocusModifierProvider: (@Composable (Boolean, String) -> Modifier)? = null,
 ) {
     if (useTwoColumns) {
         val pairs = itemsList.chunked(2)
@@ -843,12 +973,14 @@ private fun LazyListScope.favoriteChannelCardItems(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                rowItems.forEach { channel ->
+                rowItems.forEachIndexed { colIndex, channel ->
                     ChannelCard(
                         channel = channel,
                         onPlay = { onPlayChannel(channel) },
                         onToggleFavorite = { onToggleFavorite(channel) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(itemFocusModifierProvider?.invoke(colIndex == 0, channel.id) ?: Modifier),
                         trailingAction = if (tab == 1 && channel.positionMs > 0L) {
                             {
                                 IconButton(onClick = { onClearProgress(channel) }) {
@@ -876,6 +1008,7 @@ private fun LazyListScope.favoriteChannelCardItems(
                 channel = channel,
                 onPlay = { onPlayChannel(channel) },
                 onToggleFavorite = { onToggleFavorite(channel) },
+                modifier = itemFocusModifierProvider?.invoke(true, channel.id) ?: Modifier,
                 trailingAction = if (tab == 1 && channel.positionMs > 0L) {
                     {
                         IconButton(onClick = { onClearProgress(channel) }) {
@@ -926,20 +1059,18 @@ private fun TiviMateFavSegmentTab(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
             ),
             color = fgColor,
             maxLines = 1,
         )
-        if (selected && !isFocused) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(TiviMateFocusAccent),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(if (selected && !isFocused) TiviMateFocusAccent else Color.Transparent),
+        )
     }
 }
 
@@ -988,7 +1119,7 @@ private fun TiviMateFavFilterTab(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
             ),
             color = fgColor,
