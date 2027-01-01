@@ -135,6 +135,9 @@ import com.example.data.StreamContentType
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.LivePulseRed
+import com.example.ui.theme.TiviMateBufferFill
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
 import java.util.Locale
 
 internal data class AspectPreset(
@@ -151,9 +154,9 @@ internal data class SelectableTrack(
     val isSelected: Boolean,
 )
 
-internal val GlassSurfaceDark = Color(0xFF0A0E18).copy(alpha = 0.68f)
-internal val GlassSurfaceDock = Color(0xFF090D16).copy(alpha = 0.84f)
-internal val GlassBorderLight = Color.White.copy(alpha = 0.16f)
+internal val GlassSurfaceDark = Color(0xFF0E151F).copy(alpha = 0.80f)
+internal val GlassSurfaceDock = Color(0xE80D141E)
+internal val GlassBorderLight = Color(0xFF2B3D54)
 
 @Composable
 internal fun PlayerTopHeader(
@@ -520,6 +523,9 @@ internal fun PlayerBottomDock(
     networkSpeedText: String,
     videoQualityText: String = "",
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
+    bufferedPositionMs: Long = 0L,
+    bufferedAheadMs: Long = 0L,
     isDockedSplitMode: Boolean = false,
     isCatchUpActive: Boolean = false,
     onReturnToLive: (() -> Unit)? = null,
@@ -620,12 +626,12 @@ internal fun PlayerBottomDock(
             }
         }
 
-        // Frosted Obsidian Broadcast Dock on fullscreen; slim transparent strip on portrait docked split
+        // TiviMate v5.x Midnight Slate Info & Control Dock on fullscreen; slim strip on portrait docked split
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = if (isDockedSplitMode) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
-            color = if (isDockedSplitMode) Color.Transparent else Color(0xCC090E18),
-            border = if (isDockedSplitMode) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)),
+            shape = if (isDockedSplitMode) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
+            color = if (isDockedSplitMode) Color.Transparent else GlassSurfaceDock,
+            border = if (isDockedSplitMode) null else BorderStroke(1.dp, GlassBorderLight),
         ) {
             Column(
                 modifier = Modifier
@@ -707,10 +713,55 @@ internal fun PlayerBottomDock(
                     // Exact 1-minute base step so D-pad Left/Right can dial any minute (accelerating on hold)
                     val liveStepFraction = (60_000f / safeLiveWindowDurationMs.toFloat())
                         .coerceIn(0.00015f, 0.05f)
+                    val liveTvBufferedFraction = if (isTv && bufferedAheadMs >= 1_000L) {
+                        if (canTimeshiftLive) {
+                            val bufferedWallMs = (shownLiveWallMs + bufferedAheadMs).coerceAtMost(safeLiveNowMs)
+                            ((bufferedWallMs - liveWindowStartMs).toFloat() / safeLiveWindowDurationMs.toFloat())
+                                .coerceIn(liveFraction, 1f)
+                        } else if (!isPlaying) {
+                            // Pure live paused on TV: show buffered progress growing smoothly up to 5-min TV buffer cap
+                            (bufferedAheadMs.toFloat() / 300_000f).coerceIn(0.02f, 1f)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                    val showLivePauseBufferBar = isTv && !canTimeshiftLive && !isPlaying && bufferedAheadMs >= 1_000L
+                    if (showLivePauseBufferBar) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Duraklatıldı • Önbellek doluyor",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = TiviMateBufferFill,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "+${FormatUtils.formatDuration(bufferedAheadMs)}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = TiviMateBufferFill,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     SlimPlayerSeekBar(
-                        fraction = liveFraction,
+                        fraction = if (showLivePauseBufferBar) 0f else liveFraction,
+                        bufferedFraction = liveTvBufferedFraction,
                         enabled = canTimeshiftLive,
-                        activeStartColor = if (isLiveAtEdge) LivePulseRed.copy(alpha = 0.65f) else MaterialTheme.colorScheme.primary,
+                        activeStartColor = if (isLiveAtEdge) LivePulseRed.copy(alpha = 0.72f) else MaterialTheme.colorScheme.primary,
                         activeEndColor = if (isLiveAtEdge) LivePulseRed else MaterialTheme.colorScheme.secondary,
                         thumbRingColor = if (isLiveAtEdge) LivePulseRed else MaterialTheme.colorScheme.secondary,
                         isDragging = isDraggingLiveTimeline,
@@ -732,20 +783,46 @@ internal fun PlayerBottomDock(
                     val shownPos = if (isDraggingSlider) sliderPreviewMs else positionMs
                     val remaining = (durationMs - shownPos).coerceAtLeast(0L)
                     val vodFraction = (shownPos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    val vodBufferedFraction = if (isTv && bufferedPositionMs > shownPos) {
+                        (bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(vodFraction, 1f)
+                    } else {
+                        null
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = FormatUtils.formatDuration(shownPos),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = FormatUtils.formatDuration(shownPos),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                            if (isTv && bufferedAheadMs >= 2_000L) {
+                                Text(
+                                    text = if (!isPlaying) {
+                                        "• Yüklü ${FormatUtils.formatDuration(bufferedPositionMs.coerceAtMost(durationMs))} (+${FormatUtils.formatDuration(bufferedAheadMs)})"
+                                    } else {
+                                        "• +${FormatUtils.formatDuration(bufferedAheadMs)}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = TiviMateBufferFill,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -774,6 +851,7 @@ internal fun PlayerBottomDock(
                     } else 0.02f
                     SlimPlayerSeekBar(
                         fraction = vodFraction,
+                        bufferedFraction = vodBufferedFraction,
                         enabled = true,
                         activeStartColor = MaterialTheme.colorScheme.primary,
                         activeEndColor = MaterialTheme.colorScheme.secondary,
@@ -1010,6 +1088,7 @@ internal fun SlimPlayerSeekBar(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    bufferedFraction: Float? = null,
     compact: Boolean = false,
     dpadStepFraction: Float = 0.02f,
     dpadCommitDelayMs: Long = 550L,
@@ -1207,14 +1286,32 @@ internal fun SlimPlayerSeekBar(
 
             // Inactive base track
             drawLine(
-                color = Color.White.copy(alpha = if (enabled) 0.26f else 0.16f),
+                color = Color(0xFF29384B).copy(alpha = if (enabled) 0.92f else 0.72f),
                 start = Offset(startX, centerY),
                 end = Offset(endX, centerY),
                 strokeWidth = strokePx,
                 cap = StrokeCap.Round,
             )
 
-            // Active gradient track
+            // TV buffered-ahead track (visibly grows while paused on TV)
+            val clampedBuffered = bufferedFraction?.coerceIn(clamped, 1f)
+            if (clampedBuffered != null && clampedBuffered > clamped) {
+                val bufferedX = startX + (endX - startX) * clampedBuffered
+                drawLine(
+                    color = TiviMateBufferFill.copy(alpha = 0.80f),
+                    start = Offset(startX, centerY),
+                    end = Offset(bufferedX, centerY),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.82f),
+                    radius = (strokePx * 0.65f).coerceAtLeast(2.dp.toPx()),
+                    center = Offset(bufferedX, centerY),
+                )
+            }
+
+            // Active played track
             if (thumbX > startX) {
                 drawLine(
                     brush = Brush.horizontalGradient(
@@ -1248,7 +1345,7 @@ internal fun SlimPlayerSeekBar(
                     radius = thumbInnerRadius.toPx(),
                     center = Offset(thumbX, centerY),
                 )
-            } else {
+            } else if (clamped > 0f) {
                 // Subtle glowing circular live-edge indicator when timeshift is unavailable
                 drawCircle(
                     color = activeEndColor.copy(alpha = 0.28f),
@@ -1266,9 +1363,9 @@ internal fun SlimPlayerSeekBar(
 }
 
 private val DockChipHeight = 32.dp
-private val DockChipShape = RoundedCornerShape(10.dp)
-private val DockChipGlassFill = Color.White.copy(alpha = 0.08f)
-private val DockChipGlassBorder = Color.White.copy(alpha = 0.14f)
+private val DockChipShape = RoundedCornerShape(7.dp)
+private val DockChipGlassFill = Color(0xFF172332)
+private val DockChipGlassBorder = Color(0xFF2B3D54)
 
 @Composable
 internal fun DockActionChip(
@@ -1298,14 +1395,14 @@ internal fun DockActionChip(
                 .indication(interactionSource, ripple(bounded = true)),
             shape = DockChipShape,
             color = when {
-                isFocused -> Color(0xFF263042)
+                isFocused -> TiviMateFocusFill
                 highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
                 else -> DockChipGlassFill
             },
             border = BorderStroke(
-                width = if (isFocused) 1.75.dp else 1.dp,
+                width = if (isFocused) 1.5.dp else 1.dp,
                 color = when {
-                    isFocused -> Color(0xFFF3F6FC)
+                    isFocused -> TiviMateFocusAccent
                     highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f)
                     else -> DockChipGlassBorder
                 },

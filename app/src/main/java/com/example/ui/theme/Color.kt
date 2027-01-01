@@ -2,41 +2,48 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// EkoTV — Cinematic Obsidian, Deep Sculpted Copper & Dark Emerald-Jade 3D Palette
-val ObsidianBackground = Color(0xFF0A0C11)
-val ObsidianSurface = Color(0xFF11151E)
-val ObsidianSurfaceVariant = Color(0xFF191F2C)
-val ObsidianSurfaceHigh = Color(0xFF212938)
-val ObsidianSurfaceHighest = Color(0xFF2A3346)
+// EkoTV — TiviMate v5.x Midnight Slate & Azure Blue Palette
+val ObsidianBackground = Color(0xFF0D131B)
+val ObsidianSurface = Color(0xFF121A24)
+val ObsidianSurfaceVariant = Color(0xFF18222F)
+val ObsidianSurfaceHigh = Color(0xFF1F2D3E)
+val ObsidianSurfaceHighest = Color(0xFF2A3C52)
 
-// Deep Sculpted Copper / Burnished Terracotta (replaces bright orange)
-val AmberCoralPrimary = Color(0xFFC45128)
-val AmberCoralHighlight = Color(0xFFE0764E)
-val AmberCoralDeep = Color(0xFF7D2C10)
-val AmberCoralSoft = Color(0xFFE89A7C)
-val AmberCoralContainer = Color(0xFF32160C)
-val OnAmberCoral = Color(0xFFFFF6F2)
+// Signature TiviMate Sky-Azure Blue Accent
+val AmberCoralPrimary = Color(0xFF2196F3)
+val AmberCoralHighlight = Color(0xFF4FB3FF)
+val AmberCoralDeep = Color(0xFF1565C0)
+val AmberCoralSoft = Color(0xFF90CAF9)
+val AmberCoralContainer = Color(0xFF172C44)
+val OnAmberCoral = Color(0xFFFFFFFF)
 
-// Deep Sculpted Emerald-Jade (replaces bright neon green/mint)
-val SignalTealSecondary = Color(0xFF1A8F7A)
-val SignalTealHighlight = Color(0xFF36B39C)
-val SignalTealDeep = Color(0xFF0D5649)
-val SignalTealSoft = Color(0xFF74CFBE)
-val SignalTealContainer = Color(0xFF0A2722)
-val OnSignalTeal = Color(0xFFEAFDF9)
+// Cool Broadcast Cyan-Blue Secondary (EPG / Catch-Up / Watched)
+val SignalTealSecondary = Color(0xFF29B6F6)
+val SignalTealHighlight = Color(0xFF67D1FF)
+val SignalTealDeep = Color(0xFF0F6B99)
+val SignalTealSoft = Color(0xFF81D4FA)
+val SignalTealContainer = Color(0xFF12283A)
+val OnSignalTeal = Color(0xFFF0F9FF)
 
-// Deep Burnished Brass Gold
-val WarmGoldTertiary = Color(0xFFC9952E)
-val WarmGoldHighlight = Color(0xFFE3B65B)
-val WarmGoldDeep = Color(0xFF845E14)
-val WarmGoldContainer = Color(0xFF2B1F06)
+// Subtle IMDb / Rating Gold Tertiary
+val WarmGoldTertiary = Color(0xFFE0B44A)
+val WarmGoldHighlight = Color(0xFFF2CD6E)
+val WarmGoldDeep = Color(0xFF9A731B)
+val WarmGoldContainer = Color(0xFF2B2310)
 
-val CrispWhite = Color(0xFFF3F6FA)
-val SoftSlate = Color(0xFFA2ADBF)
-val MutedSlate = Color(0xFF6E798F)
-val SubtleOutline = Color(0xFF283142)
-val CrispOutline = Color(0xFF39445A)
+val CrispWhite = Color(0xFFF4F8FC)
+val SoftSlate = Color(0xFF93A6BD)
+val MutedSlate = Color(0xFF64778E)
+val SubtleOutline = Color(0xFF243244)
+val CrispOutline = Color(0xFF334760)
 
-val ErrorCoral = Color(0xFFD94B62)
-val ErrorContainerDark = Color(0xFF3D1119)
-val LivePulseRed = Color(0xFFD93B48)
+val ErrorCoral = Color(0xFFEF5350)
+val ErrorContainerDark = Color(0xFF3B151B)
+val LivePulseRed = Color(0xFFE53935)
+
+// TiviMate-specific semantic tokens for focused rows, overlays & buffered progress
+val TiviMateSidebarBg = Color(0xFF101720)
+val TiviMatePanelBg = Color(0xEB0E151F)
+val TiviMateFocusFill = Color(0xFF2A415E)
+val TiviMateFocusAccent = Color(0xFF4FB3FF)
+val TiviMateBufferFill = Color(0xFF7FAAD1)

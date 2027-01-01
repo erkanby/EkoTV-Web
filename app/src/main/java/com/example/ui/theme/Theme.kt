@@ -19,7 +19,7 @@ private val AkisDarkColorScheme = darkColorScheme(
     tertiary = WarmGoldTertiary,
     onTertiary = OnAmberCoral,
     tertiaryContainer = WarmGoldContainer,
-    onTertiaryContainer = WarmGoldTertiary,
+    onTertiaryContainer = WarmGoldHighlight,
     background = ObsidianBackground,
     onBackground = CrispWhite,
     surface = ObsidianSurface,
@@ -39,12 +39,13 @@ private val AkisDarkColorScheme = darkColorScheme(
     onErrorContainer = ErrorCoral,
 )
 
+// Crisp, structured TiviMate v5.x corner geometry
 private val AkisShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )
 
 @Composable

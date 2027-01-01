@@ -259,6 +259,8 @@ fun PlayerScreen(
     var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var bufferedPositionMs by remember(channel.id, activePlaybackUrl) { mutableLongStateOf(0L) }
+    var bufferedAheadMs by remember(channel.id, activePlaybackUrl) { mutableLongStateOf(0L) }
     var isSeekableVod by remember { mutableStateOf(channel.parsedType == StreamContentType.VOD || activeCatchUp != null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var isDraggingSlider by remember { mutableStateOf(false) }
@@ -451,16 +453,39 @@ fun PlayerScreen(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                15_000,
-                60_000,
-                2_000,
-                4_000,
-            )
-            .setBackBuffer(10_000, true)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
+        val loadControl = if (isTv) {
+            // TV-only deep pause-buffering: keep downloading ahead while paused (bounded safely in RAM)
+            // so the seek bar visibly fills ahead and playback resumes without stalling.
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val memMb = (activityManager?.memoryClass ?: 192).coerceAtLeast(128)
+            val targetBufferBytes = when {
+                memMb >= 384 -> 96 * 1024 * 1024
+                memMb >= 256 -> 72 * 1024 * 1024
+                else -> 48 * 1024 * 1024
+            }
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    240_000,
+                    300_000,
+                    2_000,
+                    4_000,
+                )
+                .setTargetBufferBytes(targetBufferBytes)
+                .setBackBuffer(30_000, true)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build()
+        } else {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    15_000,
+                    60_000,
+                    2_000,
+                    4_000,
+                )
+                .setBackBuffer(10_000, true)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+        }
 
         // Lock live playback speed to 1.0x so ExoPlayer does not warp audio speed at t=2-3s
         // against Bluetooth A2DP latency, which frequently stalls TV Bluetooth audio sinks.
@@ -925,8 +950,12 @@ fun PlayerScreen(
                     liveWindowNowMs = System.currentTimeMillis()
                 }
                 refreshVideoQuality()
+                val rawPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val rawBuf = exoPlayer.bufferedPosition.coerceAtLeast(rawPos)
+                bufferedPositionMs = rawBuf
+                bufferedAheadMs = (rawBuf - rawPos).coerceAtLeast(0L)
                 if (!isDraggingSlider && isSeekable) {
-                    positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    positionMs = rawPos
                 }
                 if (isSeekable) {
                     val dur = exoPlayer.duration
@@ -2095,9 +2124,12 @@ fun PlayerScreen(
                             isSeekableVod = isSeekableVod,
                             isLandscape = isLandscape,
                             isTv = isTv,
+                            isPlaying = isPlaying,
                             seekStepSeconds = seekStepSeconds,
                             positionMs = positionMs,
                             durationMs = effectiveVodDurationMs,
+                            bufferedPositionMs = bufferedPositionMs,
+                            bufferedAheadMs = bufferedAheadMs,
                             isDraggingSlider = isDraggingSlider,
                             sliderPreviewMs = sliderPreviewMs,
                             onSliderChange = { value ->
@@ -2237,7 +2269,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.safeDrawing),
-                            color = Color(0xFF0A0D14).copy(alpha = 0.96f),
+                            color = com.example.ui.theme.TiviMatePanelBg.copy(alpha = 0.97f),
                             border = BorderStroke(1.dp, GlassBorderLight),
                         ) {
                             EpgTimelinePanel(

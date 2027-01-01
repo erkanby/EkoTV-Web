@@ -81,6 +81,9 @@ import com.example.ui.components.FormatUtils
 import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.LivePulseRed
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMatePanelBg
 import kotlinx.coroutines.delay
 
 private sealed interface EpgListRow {
@@ -198,7 +201,7 @@ internal fun EpgTimelinePanel(
         modifier = modifier
             .fillMaxSize()
             .background(
-                if (isSideDrawer) Color(0xFF0A0D14).copy(alpha = 0.96f)
+                if (isSideDrawer) TiviMatePanelBg
                 else MaterialTheme.colorScheme.background
             ),
     ) {
@@ -588,23 +591,22 @@ private fun EpgProgramRowCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val containerColor = when {
-        isFocused && isSideDrawer -> Color(0xFF232C3D)
-        isFocused -> MaterialTheme.colorScheme.surfaceContainerHighest
-        isPlayingCatchUp -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)
+        isFocused -> TiviMateFocusFill
+        isPlayingCatchUp -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
         isWatchingLive -> LivePulseRed.copy(alpha = 0.14f)
         isCurrentLive -> MaterialTheme.colorScheme.surfaceContainerHigh
         canPlayCatchUp -> MaterialTheme.colorScheme.surfaceContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f)
     }
     val borderColor = when {
-        isFocused -> Color(0xFFF3F6FC)
+        isFocused -> TiviMateFocusAccent
         isPlayingCatchUp -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
         isWatchingLive -> LivePulseRed.copy(alpha = 0.55f)
         canPlayCatchUp -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
 
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(8.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()

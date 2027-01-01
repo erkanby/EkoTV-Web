@@ -92,6 +92,8 @@ import com.example.ui.theme.SignalTealDeep
 import com.example.ui.theme.SignalTealHighlight
 import com.example.ui.theme.SignalTealSecondary
 import com.example.ui.theme.SignalTealSoft
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
 import com.example.ui.theme.WarmGoldDeep
 import com.example.ui.theme.WarmGoldHighlight
 import kotlinx.coroutines.delay
@@ -99,11 +101,11 @@ import kotlin.math.abs
 
 private fun posterGradientPair(title: String): Pair<Color, Color> {
     val palettePairs = listOf(
-        Color(0xFFC45128) to Color(0xFF471808),
-        Color(0xFF1A8F7A) to Color(0xFF07342C),
-        Color(0xFFC9952E) to Color(0xFF483106),
-        Color(0xFF4462B8) to Color(0xFF14214C),
-        Color(0xFFB33B5C) to Color(0xFF481022),
+        Color(0xFF1F4E78) to Color(0xFF0D1E30),
+        Color(0xFF1A5A6E) to Color(0xFF0B222C),
+        Color(0xFF2B416B) to Color(0xFF101A2E),
+        Color(0xFF2E5466) to Color(0xFF11222C),
+        Color(0xFF3E3B68) to Color(0xFF17162B),
     )
     return palettePairs[abs(title.hashCode()) % palettePairs.size]
 }
@@ -257,96 +259,66 @@ fun StreamTypeBadge(
     modifier: Modifier = Modifier,
     solidBackdrop: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(5.dp)
     when (type) {
         StreamContentType.LIVE -> {
-            val bgBrush = if (solidBackdrop) {
-                Brush.verticalGradient(listOf(Color(0xFF3A1016).copy(alpha = 0.94f), Color(0xFF17070A).copy(alpha = 0.96f)))
-            } else {
-                Brush.verticalGradient(listOf(LivePulseRed.copy(alpha = 0.24f), Color(0xFF521118).copy(alpha = 0.30f)))
-            }
+            val bgColor = if (solidBackdrop) Color(0xE8321116) else LivePulseRed.copy(alpha = 0.22f)
             Surface(
                 modifier = modifier,
                 shape = shape,
-                color = Color.Transparent,
-                shadowElevation = if (solidBackdrop) 4.dp else 0.dp,
-                border = BorderStroke(
-                    1.dp,
-                    Brush.verticalGradient(listOf(Color(0xFFFF7A85).copy(alpha = 0.62f), LivePulseRed.copy(alpha = 0.36f))),
-                ),
+                color = bgColor,
+                border = BorderStroke(1.dp, LivePulseRed.copy(alpha = 0.55f)),
             ) {
                 Row(
-                    modifier = Modifier
-                        .background(bgBrush)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(5.dp)
                             .clip(CircleShape)
                             .background(LivePulseRed)
                     )
                     Text(
                         text = stringResource(R.string.live_badge),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFFF8A93),
+                        color = Color(0xFFFF9494),
                     )
                 }
             }
         }
 
         StreamContentType.VOD -> {
-            val bgBrush = if (solidBackdrop) {
-                Brush.verticalGradient(listOf(SignalTealDeep.copy(alpha = 0.94f), Color(0xFF061B17).copy(alpha = 0.96f)))
-            } else {
-                Brush.verticalGradient(listOf(SignalTealSecondary.copy(alpha = 0.24f), SignalTealDeep.copy(alpha = 0.32f)))
-            }
+            val bgColor = if (solidBackdrop) Color(0xE8102436) else SignalTealSecondary.copy(alpha = 0.20f)
             Surface(
                 modifier = modifier,
                 shape = shape,
-                color = Color.Transparent,
-                shadowElevation = if (solidBackdrop) 4.dp else 0.dp,
-                border = BorderStroke(
-                    1.dp,
-                    Brush.verticalGradient(listOf(SignalTealHighlight.copy(alpha = 0.65f), SignalTealDeep.copy(alpha = 0.55f))),
-                ),
+                color = bgColor,
+                border = BorderStroke(1.dp, SignalTealSecondary.copy(alpha = 0.52f)),
             ) {
                 Text(
                     text = stringResource(R.string.vod_badge),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = SignalTealSoft,
-                    modifier = Modifier
-                        .background(bgBrush)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
 
         StreamContentType.SERIES -> {
-            val bgBrush = if (solidBackdrop) {
-                Brush.verticalGradient(listOf(AmberCoralDeep.copy(alpha = 0.94f), Color(0xFF230D06).copy(alpha = 0.96f)))
-            } else {
-                Brush.verticalGradient(listOf(AmberCoralPrimary.copy(alpha = 0.26f), AmberCoralDeep.copy(alpha = 0.34f)))
-            }
+            val bgColor = if (solidBackdrop) Color(0xE812263C) else AmberCoralPrimary.copy(alpha = 0.22f)
             Surface(
                 modifier = modifier,
                 shape = shape,
-                color = Color.Transparent,
-                shadowElevation = if (solidBackdrop) 4.dp else 0.dp,
-                border = BorderStroke(
-                    1.dp,
-                    Brush.verticalGradient(listOf(AmberCoralHighlight.copy(alpha = 0.68f), AmberCoralDeep.copy(alpha = 0.52f))),
-                ),
+                color = bgColor,
+                border = BorderStroke(1.dp, AmberCoralHighlight.copy(alpha = 0.55f)),
             ) {
                 Text(
                     text = stringResource(R.string.series_badge),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .background(bgBrush)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
@@ -495,7 +467,7 @@ fun PosterMediaCard(
     onLongClick: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(10.dp)
     val favoriteMenuRequester = LocalFavoriteMenuRequester.current
     val resolvedLongClick: () -> Unit = {
         if (onLongClick != null) {
@@ -508,7 +480,7 @@ fun PosterMediaCard(
     }
     Surface(
         modifier = modifier
-            .tvFocusHighlight(shape = shape, focusedScale = 1.032f)
+            .tvFocusHighlight(shape = shape, focusedScale = 1.032f, focusColor = TiviMateFocusAccent)
             .clip(shape)
             .then(cardFocusModifier)
             .tvAwareClickable(
@@ -528,7 +500,7 @@ fun PosterMediaCard(
             PosterThumbnail(
                 title = channel.title,
                 posterUrl = channel.logoUrl,
-                cornerRadius = 18.dp,
+                cornerRadius = 10.dp,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -536,14 +508,14 @@ fun PosterMediaCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(118.dp)
+                    .height(114.dp)
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xFF0A0C11).copy(alpha = 0.74f),
-                                Color(0xFF0A0C11).copy(alpha = 0.97f),
+                                Color(0xFF0B1118).copy(alpha = 0.78f),
+                                Color(0xFF0B1118).copy(alpha = 0.97f),
                             )
                         )
                     ),
@@ -935,46 +907,34 @@ fun CategoryRowCard(
     onFocused: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
 ) {
-    val corner = if (compact) 11.dp else 13.dp
+    val corner = if (compact) 7.dp else 8.dp
     val shape = RoundedCornerShape(corner)
     val latestOnFocused by rememberUpdatedState(onFocused)
     var isFocused by remember { mutableStateOf(false) }
 
     val focusProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(durationMillis = 105, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing),
         label = "cat_focus_progress",
     )
     val accentBarHeight by animateDpAsState(
         targetValue = when {
-            isFocused -> if (compact) 19.dp else 22.dp
-            highlighted -> if (compact) 13.dp else 15.dp
+            isFocused -> if (compact) 18.dp else 22.dp
+            highlighted -> if (compact) 12.dp else 16.dp
             else -> 0.dp
         },
-        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
         label = "cat_bar_height",
     )
     val containerColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color(0xFF232C3C)
-            highlighted -> Color(0xFF1D2330)
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
+            isFocused -> TiviMateFocusFill
+            highlighted -> Color(0xFF17273B)
+            else -> Color(0xFF111923)
         },
-        animationSpec = tween(durationMillis = 115),
+        animationSpec = tween(durationMillis = 100),
         label = "cat_bg",
     )
-
-    val rowBevelBrush = when {
-        isFocused -> Brush.verticalGradient(
-            listOf(Color(0xFF2A3448), Color(0xFF1B2231))
-        )
-        highlighted -> Brush.verticalGradient(
-            listOf(AmberCoralDeep.copy(alpha = 0.28f), Color(0xFF151923))
-        )
-        else -> Brush.verticalGradient(
-            listOf(containerColor, Color(0xFF0E121A))
-        )
-    }
 
     Surface(
         modifier = modifier
@@ -989,10 +949,10 @@ fun CategoryRowCard(
                 }
             }
             .graphicsLayer {
-                val scale = 1f + 0.015f * focusProgress
+                val scale = 1f + 0.012f * focusProgress
                 scaleX = scale
                 scaleY = scale
-                shadowElevation = if (focusProgress > 0.01f) 8.dp.toPx() * focusProgress else 0f
+                shadowElevation = if (focusProgress > 0.01f) 6.dp.toPx() * focusProgress else 0f
                 this.shape = shape
                 clip = false
             }
@@ -1016,39 +976,34 @@ fun CategoryRowCard(
             .then(cardFocusModifier)
             .clickable(onClick = onClick),
         shape = shape,
-        color = Color.Transparent,
+        color = containerColor,
         border = BorderStroke(
-            width = if (isFocused) 1.75.dp else 1.dp,
-            brush = when {
-                isFocused -> Brush.verticalGradient(listOf(Color(0xFFF3F6FC), Color(0xFFA7B5CC)))
-                highlighted -> Brush.verticalGradient(listOf(AmberCoralHighlight.copy(alpha = 0.65f), AmberCoralDeep.copy(alpha = 0.45f)))
-                else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.03f)))
+            width = if (isFocused) 1.5.dp else 1.dp,
+            color = when {
+                isFocused -> TiviMateFocusAccent.copy(alpha = 0.85f)
+                highlighted -> AmberCoralPrimary.copy(alpha = 0.36f)
+                else -> Color.White.copy(alpha = 0.045f)
             },
         ),
     ) {
         Row(
             modifier = Modifier
-                .background(rowBevelBrush)
                 .padding(
                     start = if (compact) 8.dp else 10.dp,
                     end = if (compact) 10.dp else 12.dp,
-                    top = if (compact) 9.dp else 12.dp,
-                    bottom = if (compact) 9.dp else 12.dp,
+                    top = if (compact) 9.dp else 11.dp,
+                    bottom = if (compact) 9.dp else 11.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .width(3.5.dp)
+                    .width(3.dp)
                     .height(accentBarHeight)
                     .clip(RoundedCornerShape(50))
                     .background(
-                        if (isFocused) {
-                            Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFB5C4DC)))
-                        } else {
-                            Brush.verticalGradient(listOf(AmberCoralHighlight, AmberCoralPrimary, AmberCoralDeep))
-                        }
+                        if (isFocused) Color.White else AmberCoralHighlight
                     ),
             )
 
@@ -1074,11 +1029,11 @@ fun CategoryRowCard(
             )
 
             Surface(
-                shape = RoundedCornerShape(7.dp),
+                shape = RoundedCornerShape(5.dp),
                 color = when {
-                    isFocused -> Color.White.copy(alpha = 0.14f)
+                    isFocused -> Color.White.copy(alpha = 0.16f)
                     highlighted -> AmberCoralPrimary.copy(alpha = 0.24f)
-                    else -> Color.White.copy(alpha = 0.06f)
+                    else -> Color.White.copy(alpha = 0.05f)
                 },
             ) {
                 Text(
@@ -1093,8 +1048,8 @@ fun CategoryRowCard(
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     modifier = Modifier.padding(
-                        horizontal = if (compact) 6.dp else 8.dp,
-                        vertical = if (compact) 2.dp else 3.dp,
+                        horizontal = if (compact) 6.dp else 7.dp,
+                        vertical = if (compact) 2.dp else 2.5.dp,
                     ),
                 )
             }
@@ -1122,11 +1077,16 @@ fun LiveChannelGridCard(
             onToggleFavorite()
         }
     }
-    val shape = RoundedCornerShape(if (compact) 11.dp else 13.dp)
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(if (compact) 7.dp else 8.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .tvFocusHighlight(shape = shape, focusedScale = 1.022f)
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .tvFocusHighlight(shape = shape, focusedScale = 1.018f, focusColor = TiviMateFocusAccent)
             .clip(shape)
             .then(cardFocusModifier)
             .tvAwareClickable(
@@ -1135,8 +1095,11 @@ fun LiveChannelGridCard(
             )
             .testTag("live_grid_card_${channel.id}"),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (isFocused) TiviMateFocusFill else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = if (isFocused) 1.5.dp else 1.dp,
+            color = if (isFocused) TiviMateFocusAccent else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
         Row(
             modifier = Modifier

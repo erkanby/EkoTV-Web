@@ -118,6 +118,8 @@ import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.state.IptvViewModel
+import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateSidebarBg
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -439,7 +441,7 @@ private fun AuthenticatedAppShell(
                             )
                         } else {
                             NavigationRail(
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                containerColor = TiviMateSidebarBg,
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -454,20 +456,19 @@ private fun AuthenticatedAppShell(
                                         val tabRequester = railFocusRequesters.getValue(tab)
                                         var isFocused by remember { mutableStateOf(false) }
                                         val pillColor = when {
-                                            selected && isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                            isFocused -> TiviMateFocusFill
                                             selected -> MaterialTheme.colorScheme.primaryContainer
-                                            isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                                             else -> Color.Transparent
                                         }
                                         val fgColor = when {
+                                            isFocused -> Color.White
                                             selected -> MaterialTheme.colorScheme.primary
-                                            isFocused -> MaterialTheme.colorScheme.onSurface
                                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                                         }
-                                        Column(
+                                        Row(
                                             modifier = Modifier
-                                                .width(68.dp)
-                                                .heightIn(min = 56.dp)
+                                                .width(70.dp)
+                                                .heightIn(min = 54.dp)
                                                 .focusRequester(tabRequester)
                                                 .focusProperties { canFocus = !isOverlayOpen }
                                                 .onFocusChanged { state ->
@@ -476,7 +477,8 @@ private fun AuthenticatedAppShell(
                                                         isFocused = focusedNow
                                                     }
                                                 }
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (isFocused) TiviMateFocusFill.copy(alpha = 0.55f) else Color.Transparent)
                                                 .clickable(
                                                     interactionSource = remember { MutableInteractionSource() },
                                                     indication = null,
@@ -488,38 +490,58 @@ private fun AuthenticatedAppShell(
                                                 )
                                                 .padding(vertical = 6.dp)
                                                 .testTag("rail_${tab.route}"),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .width(56.dp)
-                                                    .height(32.dp)
+                                                    .width(3.dp)
+                                                    .height(if (selected || isFocused) 26.dp else 0.dp)
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(pillColor),
-                                                contentAlignment = Alignment.Center,
+                                                    .background(
+                                                        if (isFocused) MaterialTheme.colorScheme.secondary
+                                                        else MaterialTheme.colorScheme.primary
+                                                    ),
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center,
                                             ) {
-                                                Icon(
-                                                    imageVector = if (selected || isFocused) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = stringResource(tab.labelRes),
-                                                    tint = fgColor,
-                                                    modifier = Modifier.size(if (isFocused) 24.dp else 22.dp),
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(46.dp)
+                                                        .height(28.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(pillColor),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (selected || isFocused) tab.selectedIcon else tab.unselectedIcon,
+                                                        contentDescription = stringResource(tab.labelRes),
+                                                        tint = fgColor,
+                                                        modifier = Modifier.size(if (isFocused) 22.dp else 20.dp),
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(3.dp))
+                                                Text(
+                                                    text = stringResource(tab.labelRes),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                                                    ),
+                                                    color = fgColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(
-                                                text = stringResource(tab.labelRes),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
-                                                ),
-                                                color = fgColor,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
                                         }
                                     }
                                 }
                             }
+                            VerticalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                                thickness = 1.dp,
+                            )
                         }
                     }
 

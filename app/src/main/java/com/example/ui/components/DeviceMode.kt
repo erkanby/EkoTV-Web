@@ -195,12 +195,12 @@ fun Modifier.tvAwareClickable(
  * detaches/recreates the FocusTargetNode or triggers bounce scrolls during D-pad navigation.
  */
 fun Modifier.tvFocusHighlight(
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(10.dp),
     focusedScale: Float = 1.022f,
     focusColor: Color? = null,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
-    val strokeColor = focusColor ?: Color(0xFFF3F6FC)
+    val strokeColor = focusColor ?: com.example.ui.theme.TiviMateFocusAccent
     val effectiveScale = focusedScale.coerceAtLeast(1.0f)
     val focusProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,

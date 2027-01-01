@@ -93,6 +93,8 @@ import com.example.data.ChannelItem
 import com.example.data.StreamContentType
 import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.state.PlayerLiveCategory
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -238,18 +240,18 @@ internal fun PlayerCategoryChannelDrawerOverlay(
                 .fillMaxHeight()
                 .width(animatedDrawerWidth),
         ) {
-            val drawerBgTop = Color(0xF20B0F19)
-            val drawerBgBottom = Color(0xEE101624)
-            val drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
+            val drawerBgTop = Color(0xF20D141E)
+            val drawerBgBottom = Color(0xEE111B27)
+            val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
 
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(vertical = if (isLandscape) 10.dp else 0.dp)
+                    .padding(vertical = if (isLandscape) 8.dp else 0.dp)
                     .testTag("player_channel_drawer"),
                 color = drawerBgTop,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                border = BorderStroke(1.dp, Color(0xFF2B3D54)),
                 shape = drawerShape,
             ) {
                 Row(
@@ -684,7 +686,7 @@ private fun PlayerDrawerCategoryRow(
     onVerticalNavKey: () -> Unit,
     onEnterChannels: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(11.dp)
+    val shape = RoundedCornerShape(7.dp)
     var isFocused by remember { mutableStateOf(false) }
     val primary = MaterialTheme.colorScheme.primary
     val barHeight by animateDpAsState(
@@ -693,16 +695,16 @@ private fun PlayerDrawerCategoryRow(
             isActive -> 12.dp
             else -> 0.dp
         },
-        animationSpec = tween(120, easing = FastOutSlowInEasing),
+        animationSpec = tween(110, easing = FastOutSlowInEasing),
         label = "drawer_cat_bar",
     )
     val bgColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color(0xFF232C3D)
-            isActive -> Color.White.copy(alpha = 0.09f)
-            else -> Color.White.copy(alpha = 0.03f)
+            isFocused -> TiviMateFocusFill
+            isActive -> primary.copy(alpha = 0.15f)
+            else -> Color.Transparent
         },
-        animationSpec = tween(120),
+        animationSpec = tween(110),
         label = "drawer_cat_bg",
     )
 
@@ -742,11 +744,11 @@ private fun PlayerDrawerCategoryRow(
         shape = shape,
         color = bgColor,
         border = BorderStroke(
-            width = if (isFocused) 1.75.dp else 1.dp,
+            width = if (isFocused) 1.5.dp else 1.dp,
             color = when {
-                isFocused -> Color(0xFFF3F6FC)
-                isActive -> primary.copy(alpha = 0.44f)
-                else -> Color.White.copy(alpha = 0.05f)
+                isFocused -> TiviMateFocusAccent
+                isActive -> primary.copy(alpha = 0.42f)
+                else -> Color.White.copy(alpha = 0.04f)
             },
         ),
     ) {
@@ -807,7 +809,7 @@ private fun PlayerDrawerChannelRow(
     rowFocusRequester: FocusRequester,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(11.dp)
+    val shape = RoundedCornerShape(7.dp)
     var isFocused by remember { mutableStateOf(false) }
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -817,16 +819,16 @@ private fun PlayerDrawerChannelRow(
             isCurrent -> 14.dp
             else -> 0.dp
         },
-        animationSpec = tween(120, easing = FastOutSlowInEasing),
+        animationSpec = tween(110, easing = FastOutSlowInEasing),
         label = "drawer_ch_bar",
     )
     val bgColor by animateColorAsState(
         targetValue = when {
-            isFocused -> Color(0xFF232C3D)
-            isCurrent -> primary.copy(alpha = 0.14f)
-            else -> Color.White.copy(alpha = 0.035f)
+            isFocused -> TiviMateFocusFill
+            isCurrent -> primary.copy(alpha = 0.16f)
+            else -> Color.Transparent
         },
-        animationSpec = tween(120),
+        animationSpec = tween(110),
         label = "drawer_ch_bg",
     )
 
@@ -842,11 +844,11 @@ private fun PlayerDrawerChannelRow(
         shape = shape,
         color = bgColor,
         border = BorderStroke(
-            width = if (isFocused) 1.75.dp else 1.dp,
+            width = if (isFocused) 1.5.dp else 1.dp,
             color = when {
-                isFocused -> Color(0xFFF3F6FC)
-                isCurrent -> primary.copy(alpha = 0.48f)
-                else -> Color.White.copy(alpha = 0.055f)
+                isFocused -> TiviMateFocusAccent
+                isCurrent -> primary.copy(alpha = 0.46f)
+                else -> Color.White.copy(alpha = 0.045f)
             },
         ),
     ) {
