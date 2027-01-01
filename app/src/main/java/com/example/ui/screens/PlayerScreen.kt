@@ -1836,6 +1836,7 @@ fun PlayerScreen(
                             activeAudioCodec = activeAudioCodec,
                             activeCatchUp = activeCatchUp,
                             isDockedSplitMode = showDockedEpgLayout,
+                            isTv = isTv,
                             onBack = minimizePlayerAction,
                             onToggleFavorite = {
                                 interactionTick++

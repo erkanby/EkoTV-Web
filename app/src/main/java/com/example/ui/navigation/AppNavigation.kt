@@ -77,6 +77,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -443,49 +444,79 @@ private fun AuthenticatedAppShell(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .verticalScroll(rememberScrollState()),
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                                 ) {
                                     AppTab.entries.forEach { tab ->
                                         val selected = !showProfile && !showPlaylists && currentTab == tab
                                         val tabRequester = railFocusRequesters.getValue(tab)
-                                        NavigationRailItem(
-                                            selected = selected,
-                                            onClick = {
-                                                showProfile = false
-                                                showPlaylists = false
-                                                currentTab = tab
-                                            },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = stringResource(tab.labelRes),
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = stringResource(tab.labelRes),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            },
-                                            colors = NavigationRailItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            ),
+                                        var isFocused by remember { mutableStateOf(false) }
+                                        val pillColor = when {
+                                            selected && isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                            selected -> MaterialTheme.colorScheme.primaryContainer
+                                            isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                            else -> Color.Transparent
+                                        }
+                                        val fgColor = when {
+                                            selected -> MaterialTheme.colorScheme.primary
+                                            isFocused -> MaterialTheme.colorScheme.onSurface
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Column(
                                             modifier = Modifier
+                                                .width(68.dp)
+                                                .heightIn(min = 56.dp)
                                                 .focusRequester(tabRequester)
                                                 .focusProperties { canFocus = !isOverlayOpen }
-                                                .tvFocusHighlight(
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    focusedScale = 1.0f,
+                                                .onFocusChanged { state ->
+                                                    val focusedNow = state.isFocused || state.hasFocus
+                                                    if (isFocused != focusedNow) {
+                                                        isFocused = focusedNow
+                                                    }
+                                                }
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = {
+                                                        showProfile = false
+                                                        showPlaylists = false
+                                                        currentTab = tab
+                                                    },
                                                 )
+                                                .padding(vertical = 6.dp)
                                                 .testTag("rail_${tab.route}"),
-                                        )
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(56.dp)
+                                                    .height(32.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(pillColor),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (selected || isFocused) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = stringResource(tab.labelRes),
+                                                    tint = fgColor,
+                                                    modifier = Modifier.size(if (isFocused) 24.dp else 22.dp),
+                                                )
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = stringResource(tab.labelRes),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = fgColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }

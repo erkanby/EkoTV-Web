@@ -168,6 +168,7 @@ internal fun PlayerTopHeader(
     modifier: Modifier = Modifier,
     activeCatchUp: ActiveCatchUpPlayback? = null,
     isDockedSplitMode: Boolean = false,
+    isTv: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -321,66 +322,68 @@ internal fun PlayerTopHeader(
             }
         }
 
-        // Grouped right action glass capsule
-        Surface(
-            shape = CircleShape,
-            color = GlassSurfaceDark,
-            border = BorderStroke(1.dp, GlassBorderLight),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 2.dp),
+        // Grouped right action glass capsule (phone & tablet only; hidden on TV)
+        if (!isTv) {
+            Surface(
+                shape = CircleShape,
+                color = GlassSurfaceDark,
+                border = BorderStroke(1.dp, GlassBorderLight),
             ) {
-                if (!isDockedSplitMode) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .tvFocusHighlight(shape = CircleShape)
-                            .clickable(onClick = onToggleFavorite),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = stringResource(R.string.cd_favorite),
-                            tint = if (channel.favorite) MaterialTheme.colorScheme.primary else Color.White,
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .tvFocusHighlight(shape = CircleShape)
-                            .clickable(onClick = onLockControls)
-                            .testTag("player_lock_button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LockOpen,
-                            contentDescription = stringResource(R.string.cd_lock_controls),
-                            tint = Color.White.copy(alpha = 0.92f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .tvFocusHighlight(shape = CircleShape)
-                        .clickable(onClick = onToggleRotate)
-                        .testTag("player_rotate_button"),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 ) {
-                    Icon(
-                        imageVector = if (isDockedSplitMode) Icons.Rounded.Fullscreen else Icons.Rounded.ScreenRotation,
-                        contentDescription = stringResource(
-                            if (isDockedSplitMode) R.string.cd_enter_fullscreen else R.string.cd_fullscreen
-                        ),
-                        tint = if (isLandscape) MaterialTheme.colorScheme.secondary else Color.White,
-                        modifier = Modifier.size(if (isDockedSplitMode) 23.dp else 20.dp),
-                    )
+                    if (!isDockedSplitMode) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .tvFocusHighlight(shape = CircleShape)
+                                .clickable(onClick = onToggleFavorite),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = stringResource(R.string.cd_favorite),
+                                tint = if (channel.favorite) MaterialTheme.colorScheme.primary else Color.White,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .tvFocusHighlight(shape = CircleShape)
+                                .clickable(onClick = onLockControls)
+                                .testTag("player_lock_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LockOpen,
+                                contentDescription = stringResource(R.string.cd_lock_controls),
+                                tint = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .tvFocusHighlight(shape = CircleShape)
+                            .clickable(onClick = onToggleRotate)
+                            .testTag("player_rotate_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isDockedSplitMode) Icons.Rounded.Fullscreen else Icons.Rounded.ScreenRotation,
+                            contentDescription = stringResource(
+                                if (isDockedSplitMode) R.string.cd_enter_fullscreen else R.string.cd_fullscreen
+                            ),
+                            tint = if (isLandscape) MaterialTheme.colorScheme.secondary else Color.White,
+                            modifier = Modifier.size(if (isDockedSplitMode) 23.dp else 20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -438,62 +441,42 @@ internal fun HeroPlayPauseButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 850f),
+        targetValue = when {
+            pressed -> 0.92f
+            focused -> 1.07f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 850f),
         label = "play_scale",
     )
 
     val primary = MaterialTheme.colorScheme.primary
-    val outerSize = if (compact) 50.dp else 80.dp
-    val innerSize = if (compact) 42.dp else 64.dp
+    val buttonSize = if (compact) 48.dp else 66.dp
 
-    Box(
+    Surface(
         modifier = modifier
-            .size(outerSize)
-            .scale(scale),
-        contentAlignment = Alignment.Center,
+            .size(buttonSize)
+            .scale(scale)
+            .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
+            .then(focusModifier)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .testTag("player_play_pause_button"),
+        shape = CircleShape,
+        color = primary,
+        border = BorderStroke(
+            width = if (focused) 2.25.dp else 1.dp,
+            color = if (focused) Color.White else Color.White.copy(alpha = 0.28f),
+        ),
+        shadowElevation = if (focused) 10.dp else 4.dp,
     ) {
-        // Outer luminous obsidian glass ring
-        Box(
-            modifier = Modifier
-                .size(outerSize)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            primary.copy(alpha = 0.34f),
-                            Color(0xFF0A0E18).copy(alpha = 0.56f),
-                        )
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-        )
-        Box(
-            modifier = Modifier
-                .size(innerSize)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFFFF7A4D),
-                            primary,
-                            Color(0xFFE04826),
-                        )
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                .tvFocusHighlight(shape = CircleShape)
-                .then(if (buttonFocusRequester != null) Modifier.focusRequester(buttonFocusRequester) else Modifier)
-                .then(focusModifier)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = ripple(bounded = true, color = Color.White),
-                    onClick = onClick,
-                )
-                .testTag("player_play_pause_button"),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             if (isBuffering) {
                 CircularProgressIndicator(
                     color = Color.White,
@@ -1012,21 +995,6 @@ internal fun PlayerBottomDock(
                     )
                 }
             }
-        }
-
-        if (isTv) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = if (showChannelsButton) {
-                    "◀: Kanallar / Kategoriler  •  ▲▼: Gezin  •  CH+/CH-: Kanal  •  Geri: Kapat"
-                } else {
-                    "Yön Tuşları: Gezin  •  Zaman Çubuğu (◀/▶): İleri/Geri Sar  •  Geri: Kapat"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.68f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
