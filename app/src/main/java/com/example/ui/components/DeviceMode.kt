@@ -57,11 +57,12 @@ val LocalFavoriteMenuRequester = staticCompositionLocalOf<((ChannelItem) -> Unit
 val LocalNavigationRailFocusRequester = staticCompositionLocalOf<FocusRequester?> { null }
 
 /**
- * Lightweight bridge allowing the overlay TiviMate sidebar to transfer D-pad Right focus
- * instantaneously (0ms, zero relayout) straight onto the active screen's primary focus target
- * (such as the currently selected category row in Live TV, Movies, Series, or Listem).
+ * Lightweight bridge allowing the overlay TiviMate sidebar to transfer D-pad Right or selection
+ * focus instantaneously (0ms, zero relayout) straight onto the active screen's primary focus target
+ * (such as the currently selected category row in Live TV, Movies, Series, or Favoriler).
  */
 class SidebarFocusBridge {
+    var ownerKey: String = ""
     var requestPrimaryContentFocus: (() -> Boolean)? = null
 }
 

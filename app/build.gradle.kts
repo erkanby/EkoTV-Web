@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.akistv.krmvqx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 56
-    versionName = "56.0"
+    versionCode = 57
+    versionName = "57.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

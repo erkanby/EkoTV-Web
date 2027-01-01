@@ -70,6 +70,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,6 +83,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -95,10 +97,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.delay
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -724,7 +728,13 @@ private fun AuthenticatedAppShell(
                     }
 
                     if (useOverlayTiviMateSidebar) {
+                        val activeScreenKey = when {
+                            showProfile -> "PROFILE"
+                            showPlaylists -> "PLAYLISTS"
+                            else -> currentTab.name
+                        }
                         TiviMateCollapsibleSidebar(
+                            activeScreenKey = activeScreenKey,
                             currentTab = currentTab,
                             showProfile = showProfile,
                             showPlaylists = showPlaylists,
@@ -961,6 +971,7 @@ private fun ExitAppConfirmDialog(
  */
 @Composable
 private fun TiviMateCollapsibleSidebar(
+    activeScreenKey: String,
     currentTab: AppTab,
     showProfile: Boolean,
     showPlaylists: Boolean,
@@ -974,9 +985,15 @@ private fun TiviMateCollapsibleSidebar(
     modifier: Modifier = Modifier,
 ) {
     var sidebarHasFocus by remember { mutableStateOf(false) }
+    var forceCollapsed by remember { mutableStateOf(false) }
+    var pendingCloseTick by remember { mutableIntStateOf(0) }
+    var pendingTargetKey by remember { mutableStateOf("") }
     val sidebarFocusBridge = LocalSidebarFocusBridge.current
+    val focusManager = LocalFocusManager.current
+
+    val isExpandedTarget = sidebarHasFocus && !forceCollapsed && !isOverlayOpen
     val expandProgress by animateFloatAsState(
-        targetValue = if (sidebarHasFocus) 1f else 0f,
+        targetValue = if (isExpandedTarget) 1f else 0f,
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "tivimate_sidebar_expand",
     )
@@ -987,14 +1004,90 @@ private fun TiviMateCollapsibleSidebar(
     val labelAlpha = ((expandProgress - 0.14f) / 0.86f).coerceIn(0f, 1f)
     val cardShape = RoundedCornerShape((14f * expandProgress).dp)
 
+    val moveFocusToContent: () -> Boolean = remember(sidebarFocusBridge, activeScreenKey, focusManager) {
+        {
+            val handledByBridge = if (
+                sidebarFocusBridge != null &&
+                (sidebarFocusBridge.ownerKey.isEmpty() || sidebarFocusBridge.ownerKey == activeScreenKey)
+            ) {
+                sidebarFocusBridge.requestPrimaryContentFocus?.invoke() == true
+            } else {
+                false
+            }
+            if (handledByBridge) {
+                true
+            } else {
+                focusManager.moveFocus(FocusDirection.Right)
+            }
+        }
+    }
+
+    val closeSidebarToTarget: (String) -> Unit = { targetKey ->
+        forceCollapsed = true
+        pendingTargetKey = targetKey
+        pendingCloseTick++
+    }
+
+    // After clicking a main menu item, smoothly collapse the floating sidebar and transfer focus
+    // straight into the newly opened screen so the user can browse immediately and press Left to re-open.
+    LaunchedEffect(pendingCloseTick) {
+        if (pendingCloseTick == 0) return@LaunchedEffect
+        val target = pendingTargetKey
+        val expectsBridge = target == AppTab.LIVE.name ||
+            target == AppTab.SERIES.name ||
+            target == AppTab.MOVIES.name ||
+            target == AppTab.FAVORITES.name
+
+        var transferred = false
+        if (expectsBridge) {
+            // Allow the destination composable to mount and register its SidebarFocusBridge
+            for (attempt in 0 until 18) {
+                val bridge = sidebarFocusBridge
+                if (bridge != null && bridge.ownerKey == target) {
+                    if (bridge.requestPrimaryContentFocus?.invoke() == true) {
+                        transferred = true
+                        break
+                    }
+                }
+                delay(18L)
+            }
+        }
+        if (!transferred) {
+            delay(36L)
+            for (attempt in 0 until 8) {
+                if (focusManager.moveFocus(FocusDirection.Right)) {
+                    transferred = true
+                    break
+                }
+                delay(20L)
+            }
+        }
+        if (!transferred && sidebarHasFocus) {
+            focusManager.clearFocus(force = true)
+        }
+        // Once focus has left the sidebar, clear forceCollapsed so pressing Left re-opens it immediately.
+        if (!sidebarHasFocus) {
+            forceCollapsed = false
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
-        // Subtle GPU scrim behind the floating menu card when expanded
+        // Subtle GPU scrim behind the floating menu card when expanded; tapping outside closes the menu
         if (expandProgress > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = expandProgress * 0.34f }
-                    .background(Color.Black),
+                    .background(Color.Black)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        forceCollapsed = true
+                        if (!moveFocusToContent()) {
+                            focusManager.clearFocus(force = true)
+                        }
+                    },
             )
         }
 
@@ -1027,7 +1120,11 @@ private fun TiviMateCollapsibleSidebar(
                 )
                 .onFocusChanged { state ->
                     val next = state.hasFocus || state.isFocused
+                    val entered = !sidebarHasFocus && next
                     if (sidebarHasFocus != next) sidebarHasFocus = next
+                    if (entered || !next) {
+                        forceCollapsed = false
+                    }
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -1105,10 +1202,11 @@ private fun TiviMateCollapsibleSidebar(
                         isExpanded = expandProgress > 0.1f,
                         focusRequester = railFocusRequesters.getValue(tab),
                         canFocus = !isOverlayOpen,
-                        onMoveRight = {
-                            sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
+                        onMoveRight = moveFocusToContent,
+                        onClick = {
+                            onSelectTab(tab)
+                            closeSidebarToTarget(tab.name)
                         },
-                        onClick = { onSelectTab(tab) },
                         modifier = Modifier.testTag("rail_${tab.route}"),
                     )
                 }
@@ -1121,10 +1219,11 @@ private fun TiviMateCollapsibleSidebar(
                     isExpanded = expandProgress > 0.1f,
                     focusRequester = playlistsFocusRequester,
                     canFocus = !isOverlayOpen,
-                    onMoveRight = {
-                        sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
+                    onMoveRight = moveFocusToContent,
+                    onClick = {
+                        onOpenPlaylists()
+                        closeSidebarToTarget("PLAYLISTS")
                     },
-                    onClick = onOpenPlaylists,
                     modifier = Modifier.testTag("rail_playlists"),
                 )
 
@@ -1136,10 +1235,11 @@ private fun TiviMateCollapsibleSidebar(
                     isExpanded = expandProgress > 0.1f,
                     focusRequester = settingsFocusRequester,
                     canFocus = !isOverlayOpen,
-                    onMoveRight = {
-                        sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
+                    onMoveRight = moveFocusToContent,
+                    onClick = {
+                        onOpenSettings()
+                        closeSidebarToTarget("PROFILE")
                     },
-                    onClick = onOpenSettings,
                     modifier = Modifier.testTag("rail_settings"),
                 )
             }

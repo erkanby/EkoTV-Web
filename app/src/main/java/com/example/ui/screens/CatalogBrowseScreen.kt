@@ -115,6 +115,8 @@ import com.example.ui.theme.TiviMatePanelBg
 
 private const val BROWSE_PAGE_SIZE = 120
 private const val BROWSE_ALL_ID = "__ALL__"
+private const val BROWSE_RECENTLY_ADDED_ID = "__RECENTLY_ADDED__"
+private const val RECENTLY_ADDED_LIMIT = 150
 private const val GRID_KEY_PREFIX = "grow::"
 private const val DEFAULT_CAT_KEY = "__CAT_LIST__"
 private const val CATEGORY_FOCUS_SETTLE_DELAY_MS = 260L
@@ -314,6 +316,36 @@ fun CatalogBrowseScreen(
     ) {
         val raw = ArrayList<BrowseRawEntry>(256)
         when {
+            selectedCategoryKey == BROWSE_RECENTLY_ADDED_ID -> {
+                val allForType = ArrayList<BrowseRawEntry>(512)
+                xtreamCatalogs.forEach { (plId, catalog) ->
+                    if (selectedPlaylistFilterId != null && selectedPlaylistFilterId != plId) return@forEach
+                    catalog.itemsFor(contentType).forEach {
+                        allForType.add(BrowseRawEntry.Xtream(plId, it))
+                    }
+                }
+                cloudOnlyItems.forEach { ch ->
+                    allForType.add(BrowseRawEntry.Cloud(ch))
+                }
+                allForType.sortWith(
+                    compareByDescending<BrowseRawEntry> { entry ->
+                        when (entry) {
+                            is BrowseRawEntry.Xtream -> entry.parsed.addedAtEpochSec
+                            is BrowseRawEntry.Cloud -> entry.channel.createdAt?.seconds ?: 0L
+                        }
+                    }.thenByDescending { entry ->
+                        when (entry) {
+                            is BrowseRawEntry.Xtream -> entry.parsed.externalId.toLongOrNull() ?: 0L
+                            is BrowseRawEntry.Cloud -> entry.channel.externalId.toLongOrNull() ?: 0L
+                        }
+                    }
+                )
+                val limit = minOf(allForType.size, RECENTLY_ADDED_LIMIT)
+                for (i in 0 until limit) {
+                    raw.add(allForType[i])
+                }
+            }
+
             selectedCategoryKey != null &&
                 selectedCategoryKey != BROWSE_ALL_ID &&
                 selectedCategoryKey!!.startsWith("group::") -> {
@@ -478,8 +510,10 @@ fun CatalogBrowseScreen(
     val hasAnyPlaylists = playlists.isNotEmpty()
     val showEmptyState = !isSyncingAny && totalSectionCount == 0 && playlistsState is UiState.Success && !hasAnyPlaylists
     val showPosterGrid = contentType == StreamContentType.VOD || contentType == StreamContentType.SERIES
+    val recentlyAddedCount = minOf(totalSectionCount, RECENTLY_ADDED_LIMIT)
 
     val activeCatName = when (selectedCategoryKey) {
+        BROWSE_RECENTLY_ADDED_ID -> "Yeni Eklenenler"
         null, BROWSE_ALL_ID -> "Tümü"
         else -> sectionCategories.firstOrNull { it.first == selectedCategoryKey }?.second?.name ?: screenTitle
     }
@@ -660,6 +694,14 @@ fun CatalogBrowseScreen(
                     }
                 }
 
+                // On TV/Tablet split-pane, default Movies & Series directly to "Yeni Eklenenler" (top category)
+                LaunchedEffect(isSplitPane, showPosterGrid, selectedPlaylistFilterId) {
+                    if (isSplitPane && showPosterGrid && selectedCategoryKey == null) {
+                        selectedCategoryKey = BROWSE_RECENTLY_ADDED_ID
+                        focusedCategoryKey = BROWSE_RECENTLY_ADDED_ID
+                    }
+                }
+
                 val cols = if (showPosterGrid) posterCols else liveCols
                 val displayed = displayedItems
                 val activeCatStorageKey = selectedCategoryKey ?: BROWSE_ALL_ID
@@ -671,10 +713,10 @@ fun CatalogBrowseScreen(
                 val categoryFocusRequesters = remember(contentType) { mutableMapOf<String, FocusRequester>() }
                 val itemFocusRequesters = remember(contentType) { mutableMapOf<String, FocusRequester>() }
                 val selectedCatRowKey = remember(selectedCategoryKey) {
-                    if (selectedCategoryKey == null || selectedCategoryKey == BROWSE_ALL_ID) {
-                        "split_cat_all"
-                    } else {
-                        "scat_$selectedCategoryKey"
+                    when (selectedCategoryKey) {
+                        BROWSE_RECENTLY_ADDED_ID -> "split_cat_recent"
+                        null, BROWSE_ALL_ID -> "split_cat_all"
+                        else -> "scat_$selectedCategoryKey"
                     }
                 }
                 val targetRestoreItemId = remember(contentType, activePlayingChannelId, lastSelectedItemId, displayed) {
@@ -850,17 +892,26 @@ fun CatalogBrowseScreen(
                 }
 
                 // Register active category row with the overlay SidebarFocusBridge so pressing
-                // D-pad Right on the left menu glides straight onto the exact active category in 0ms.
+                // D-pad Right or selecting a tab on the left menu glides straight onto the active category in 0ms.
                 val sidebarFocusBridge = LocalSidebarFocusBridge.current
-                DisposableEffect(sidebarFocusBridge, resolveVisibleCategoryRequester) {
+                val bridgeOwnerKey = when (contentType) {
+                    StreamContentType.LIVE -> "LIVE"
+                    StreamContentType.SERIES -> "SERIES"
+                    StreamContentType.VOD -> "MOVIES"
+                }
+                DisposableEffect(sidebarFocusBridge, resolveVisibleCategoryRequester, bridgeOwnerKey) {
                     val handler: () -> Boolean = {
                         val req = resolveVisibleCategoryRequester()
                         req != null && runCatching { req.requestFocus() }.isSuccess
                     }
+                    sidebarFocusBridge?.ownerKey = bridgeOwnerKey
                     sidebarFocusBridge?.requestPrimaryContentFocus = handler
                     onDispose {
                         if (sidebarFocusBridge?.requestPrimaryContentFocus === handler) {
                             sidebarFocusBridge.requestPrimaryContentFocus = null
+                            if (sidebarFocusBridge.ownerKey == bridgeOwnerKey) {
+                                sidebarFocusBridge.ownerKey = ""
+                            }
                         }
                     }
                 }
@@ -965,6 +1016,66 @@ fun CatalogBrowseScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
+                            if (showPosterGrid && recentlyAddedCount > 0) {
+                                item(key = "split_cat_recent") {
+                                    val isRecentSelected = focusedCategoryKey == BROWSE_RECENTLY_ADDED_ID
+                                    val rowRequester = remember { FocusRequester() }
+                                    DisposableEffect(rowRequester) {
+                                        categoryFocusRequesters["split_cat_recent"] = rowRequester
+                                        onDispose { categoryFocusRequesters.remove("split_cat_recent", rowRequester) }
+                                    }
+                                    CategoryRowCard(
+                                        name = "Yeni Eklenenler",
+                                        count = recentlyAddedCount,
+                                        highlighted = isRecentSelected,
+                                        onClick = { openCategoryAndFocusContent(BROWSE_RECENTLY_ADDED_ID) },
+                                        onFocused = {
+                                            if (!suppressCategoryFocusSwitch) {
+                                                focusedCategoryKey = BROWSE_RECENTLY_ADDED_ID
+                                            }
+                                        },
+                                        compact = isCompactLandscape,
+                                        modifier = Modifier.verticalViewportEdgeEffect(
+                                            listState = splitCategoryListState,
+                                            itemKey = "split_cat_recent",
+                                        ),
+                                        cardFocusModifier = Modifier
+                                            .focusRequester(rowRequester)
+                                            .focusProperties {
+                                                canFocus = !isOverlayOpen
+                                                if (navRailFocusRequester != null) {
+                                                    left = navRailFocusRequester
+                                                }
+                                            }
+                                            .onPreviewKeyEvent { event ->
+                                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                when (event.nativeKeyEvent.keyCode) {
+                                                    KeyEvent.KEYCODE_DPAD_UP,
+                                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                        categoryNavTick++
+                                                        false
+                                                    }
+                                                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                        if (selectedCategoryKey != BROWSE_RECENTLY_ADDED_ID) {
+                                                            openCategoryAndFocusContent(BROWSE_RECENTLY_ADDED_ID)
+                                                            true
+                                                        } else {
+                                                            focusFirstVisibleContentItem()
+                                                        }
+                                                    }
+                                                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                        if (navRailFocusRequester != null) {
+                                                            runCatching { navRailFocusRequester.requestFocus() }.isSuccess
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }
+                                                    else -> false
+                                                }
+                                            },
+                                    )
+                                }
+                            }
                             item(key = "split_cat_all") {
                                 val isAllSelected = focusedCategoryKey == null || focusedCategoryKey == BROWSE_ALL_ID
                                 val rowRequester = remember { FocusRequester() }
@@ -1477,11 +1588,33 @@ fun CatalogBrowseScreen(
                         }
 
                         // Strictly vertical 1-column categories ("alt alta")
+                        if (showPosterGrid && recentlyAddedCount > 0) {
+                            item(key = "cat_recent") {
+                                CategoryRowCard(
+                                    name = "Yeni Eklenenler",
+                                    count = recentlyAddedCount,
+                                    highlighted = true,
+                                    modifier = Modifier.verticalViewportEdgeEffect(
+                                        listState = phoneCategoryListState,
+                                        itemKey = "cat_recent",
+                                    ),
+                                    onClick = {
+                                        updateScrollState { state ->
+                                            state.copy(
+                                                categoryScrollIndex = phoneCategoryListState.firstVisibleItemIndex,
+                                                categoryScrollOffset = phoneCategoryListState.firstVisibleItemScrollOffset,
+                                            )
+                                        }
+                                        selectCategory(BROWSE_RECENTLY_ADDED_ID)
+                                    },
+                                )
+                            }
+                        }
                         item(key = "cat_all") {
                             CategoryRowCard(
                                 name = "Tümü ($screenTitle)",
                                 count = totalSectionCount,
-                                highlighted = true,
+                                highlighted = !showPosterGrid,
                                 modifier = Modifier.verticalViewportEdgeEffect(
                                     listState = phoneCategoryListState,
                                     itemKey = "cat_all",

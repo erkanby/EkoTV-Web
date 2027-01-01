@@ -204,6 +204,7 @@ data class ParsedChannel(
     val tvArchive: Boolean = false,
     val tvArchiveDuration: Int = 0,
     val epgChannelId: String = "",
+    val addedAtEpochSec: Long = 0L,
 )
 
 data class XtreamCategory(
@@ -271,7 +272,7 @@ data class XtreamCatalog(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
     }
 }
 

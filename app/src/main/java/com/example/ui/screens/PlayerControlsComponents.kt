@@ -1756,15 +1756,17 @@ internal fun NetworkSpeedPill(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.width(94.dp),
         shape = RoundedCornerShape(3.dp),
         color = Color(0xFF15202D),
         border = BorderStroke(0.75.dp, Color(0xFF283B50)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
         ) {
             Icon(
                 imageVector = Icons.Rounded.ArrowDownward,
@@ -1781,6 +1783,7 @@ internal fun NetworkSpeedPill(
                 ),
                 color = Color(0xFFC2D4E6),
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -2364,7 +2367,7 @@ internal fun PlayerTimeJumpDialog(
             set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
-    val clampedEpochMs = selectedEpochMs.coerceIn(minEpochMs, safeNowMs - 60_000L)
+    val clampedEpochMs = selectedEpochMs.coerceIn(minEpochMs, safeNowMs - 30_000L)
     val isInFuture = selectedEpochMs > safeNowMs - 30_000L
     val isTooOld = selectedEpochMs < minEpochMs
 
@@ -2474,14 +2477,14 @@ internal fun PlayerTimeJumpDialog(
                     incrementLabel = "Saati artır",
                 )
 
-                // Minute stepper row (steps by 5 min for fast selection + 1 min fine precision via timeline)
+                // Minute stepper row (1-minute precision between - and +)
                 TimeStepperRow(
                     label = "Dakika",
                     valueText = String.format(Locale.US, "%02d", minute),
-                    onDecrement = { minute = (minute + 55) % 60 },
-                    onIncrement = { minute = (minute + 5) % 60 },
-                    decrementLabel = "Dakikayı 5 azalt",
-                    incrementLabel = "Dakikayı 5 artır",
+                    onDecrement = { minute = (minute + 59) % 60 },
+                    onIncrement = { minute = (minute + 1) % 60 },
+                    decrementLabel = "Dakikayı 1 azalt",
+                    incrementLabel = "Dakikayı 1 artır",
                 )
 
                 val summaryText = when {

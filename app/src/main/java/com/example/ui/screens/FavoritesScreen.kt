@@ -239,15 +239,19 @@ fun FavoritesScreen(
                 }
             }
 
-            // Connect Sidebar D-pad Right straight onto the active Listem section in 0ms
+            // Connect Sidebar D-pad Right / selection straight onto the active Favoriler section in 0ms
             DisposableEffect(sidebarFocusBridge, activeSectionRequester) {
                 val handler: () -> Boolean = {
                     runCatching { activeSectionRequester.requestFocus() }.isSuccess
                 }
+                sidebarFocusBridge?.ownerKey = "FAVORITES"
                 sidebarFocusBridge?.requestPrimaryContentFocus = handler
                 onDispose {
                     if (sidebarFocusBridge?.requestPrimaryContentFocus === handler) {
                         sidebarFocusBridge.requestPrimaryContentFocus = null
+                        if (sidebarFocusBridge.ownerKey == "FAVORITES") {
+                            sidebarFocusBridge.ownerKey = ""
+                        }
                     }
                 }
             }

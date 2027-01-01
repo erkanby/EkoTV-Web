@@ -61,6 +61,7 @@ class XtreamCatalogCache(context: Context) {
                     if (item.tvArchive) w.name("ta").value(1)
                     if (item.tvArchiveDuration > 0) w.name("td").value(item.tvArchiveDuration)
                     if (item.epgChannelId.isNotBlank()) w.name("epg").value(item.epgChannelId)
+                    if (item.addedAtEpochSec > 0L) w.name("ad").value(item.addedAtEpochSec)
                     w.endObject()
                 }
                 w.endArray()
@@ -111,6 +112,7 @@ class XtreamCatalogCache(context: Context) {
                                 var tvArchive = false
                                 var tvArchiveDuration = 0
                                 var epgChannelId = ""
+                                var addedAtEpochSec = 0L
                                 r.beginObject()
                                 while (r.hasNext()) {
                                     when (r.nextName()) {
@@ -127,6 +129,7 @@ class XtreamCatalogCache(context: Context) {
                                         "ta" -> tvArchive = r.nextInt() == 1
                                         "td" -> tvArchiveDuration = r.nextInt()
                                         "epg" -> epgChannelId = r.nextString()
+                                        "ad" -> addedAtEpochSec = r.nextLong()
                                         else -> r.skipValue()
                                     }
                                 }
@@ -147,6 +150,7 @@ class XtreamCatalogCache(context: Context) {
                                             tvArchive = tvArchive,
                                             tvArchiveDuration = tvArchiveDuration,
                                             epgChannelId = epgChannelId,
+                                            addedAtEpochSec = addedAtEpochSec,
                                         )
                                     )
                                 }
