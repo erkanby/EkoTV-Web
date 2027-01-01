@@ -113,6 +113,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -124,6 +125,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
+import java.util.Locale
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -337,6 +339,8 @@ fun PlayerScreen(
     var subtitleTracks by remember { mutableStateOf<List<SelectableTrack>>(emptyList()) }
     var subtitlesDisabled by remember { mutableStateOf(true) }
     var audioOverrideActive by remember { mutableStateOf(false) }
+    var userTouchedSubtitlesForUrl by remember { mutableStateOf("") }
+    var autoForcedSubtitleAppliedForUrl by remember { mutableStateOf("") }
 
     val speedOptions = remember { listOf(1f, 1.25f, 1.5f, 2f) }
     val currentSpeed = speedOptions[speedIndex]
@@ -564,6 +568,9 @@ fun PlayerScreen(
         val nextText = mutableListOf<SelectableTrack>()
         var audioIdx = 1
         var textIdx = 1
+        var bestForcedTrGroup: androidx.media3.common.TrackGroup? = null
+        var bestForcedTrTrackIndex = -1
+        var bestForcedTrScore = 0
 
         for (group in tracks.groups) {
             when (group.type) {
@@ -598,11 +605,48 @@ fun PlayerScreen(
                                 isSelected = group.isTrackSelected(i),
                             )
                         )
+                        if (isTurkishTrackFormat(format) && isForcedSubtitleFormat(format)) {
+                            val hasForcedFlag = (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0
+                            val hasTrLang = format.language?.trim()?.lowercase(Locale.ROOT).let { lang ->
+                                lang == "tr" || lang == "tur" || lang?.startsWith("tr-") == true || lang?.startsWith("tr_") == true
+                            }
+                            val score = (if (hasForcedFlag) 2 else 1) + (if (hasTrLang) 2 else 1)
+                            if (score > bestForcedTrScore) {
+                                bestForcedTrScore = score
+                                bestForcedTrGroup = group.mediaTrackGroup
+                                bestForcedTrTrackIndex = i
+                            }
+                        }
                         textIdx++
                     }
                 }
                 else -> Unit
             }
+        }
+
+        // Default subtitle policy across all categories:
+        // Enable Forced Turkish automatically when available; otherwise keep subtitles disabled.
+        val activeUrl = currentActivePlaybackUrl
+        if (bestForcedTrGroup != null &&
+            bestForcedTrTrackIndex >= 0 &&
+            userTouchedSubtitlesForUrl != activeUrl &&
+            autoForcedSubtitleAppliedForUrl != activeUrl
+        ) {
+            autoForcedSubtitleAppliedForUrl = activeUrl
+            trackSelector.setParameters(
+                trackSelector.buildUponParameters()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setOverrideForType(TrackSelectionOverride(bestForcedTrGroup, bestForcedTrTrackIndex))
+            )
+            val updatedText = nextText.map { t ->
+                t.copy(isSelected = t.group == bestForcedTrGroup && t.trackIndex == bestForcedTrTrackIndex)
+            }
+            audioTracks = nextAudio
+            subtitleTracks = updatedText
+            subtitlesDisabled = false
+            audioOverrideActive = trackSelector.parameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO }
+            return
         }
 
         audioTracks = nextAudio
@@ -679,6 +723,7 @@ fun PlayerScreen(
     }
 
     fun disableSubtitles() {
+        userTouchedSubtitlesForUrl = currentActivePlaybackUrl
         trackSelector.setParameters(
             trackSelector.buildUponParameters()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -689,6 +734,7 @@ fun PlayerScreen(
     }
 
     fun selectSubtitleTrack(track: SelectableTrack) {
+        userTouchedSubtitlesForUrl = currentActivePlaybackUrl
         trackSelector.setParameters(
             trackSelector.buildUponParameters()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -832,6 +878,8 @@ fun PlayerScreen(
         subtitleTracks = emptyList()
         audioOverrideActive = false
         subtitlesDisabled = true
+        userTouchedSubtitlesForUrl = ""
+        autoForcedSubtitleAppliedForUrl = ""
         trackSelector.setParameters(
             trackSelector.buildUponParameters()
                 .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
@@ -2397,4 +2445,26 @@ private fun isWirelessAudioOutputActive(audioManager: AudioManager): Boolean {
                         dev.type == AudioDeviceInfo.TYPE_BLE_BROADCAST))
         }
     }
+}
+
+private val TURKISH_SUBTITLE_TOKEN_REGEX = Regex(
+    """(^|[\s\-_(\[\./])(tr|tur|turk|turkish|türkçe|turkce)($|[\s\-_)\]\./])""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun isTurkishTrackFormat(format: Format): Boolean {
+    val lang = format.language?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    if (lang == "tr" || lang == "tur" || lang == "turkish" || lang == "türkçe" ||
+        lang.startsWith("tr-") || lang.startsWith("tr_")
+    ) {
+        return true
+    }
+    val label = format.label?.trim().orEmpty()
+    return label.isNotBlank() && TURKISH_SUBTITLE_TOKEN_REGEX.containsMatchIn(label)
+}
+
+private fun isForcedSubtitleFormat(format: Format): Boolean {
+    if ((format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0) return true
+    val label = format.label?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    return label.contains("forced") || label.contains("zorunlu") || label.contains("foreign")
 }

@@ -80,7 +80,7 @@ fun AuthScreen(
         painterResource(R.drawable.img_auth_hero_1798105542775)
     } else null
     val logoPreview = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.ic_ekotv_3d_tivimate_1798819592521)
+        painterResource(R.drawable.ic_ekotv_tv_icon_1798833587632)
     } else null
 
     Box(
@@ -140,7 +140,7 @@ fun AuthScreen(
                     border = BorderStroke(1.dp, Color(0xFF28425E)),
                 ) {
                     AsyncImage(
-                        model = R.drawable.ic_ekotv_3d_tivimate_1798819592521,
+                        model = R.drawable.ic_ekotv_tv_icon_1798833587632,
                         contentDescription = stringResource(R.string.cd_app_logo),
                         placeholder = logoPreview,
                         error = logoPreview,

@@ -1234,7 +1234,7 @@ private fun TiviMateCollapsibleSidebar(
                 // Brand header appears inside the expanded floating card (like "tivimate Premium")
                 if (expandProgress > 0.08f) {
                     val sidebarLogoPreview = if (LocalInspectionMode.current) {
-                        painterResource(R.drawable.ic_ekotv_3d_tivimate_1798819592521)
+                        painterResource(R.drawable.ic_ekotv_tv_icon_1798833587632)
                     } else null
                     Row(
                         modifier = Modifier
@@ -1244,7 +1244,7 @@ private fun TiviMateCollapsibleSidebar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(
-                            model = R.drawable.ic_ekotv_3d_tivimate_1798819592521,
+                            model = R.drawable.ic_ekotv_tv_icon_1798833587632,
                             contentDescription = stringResource(R.string.cd_app_logo),
                             placeholder = sidebarLogoPreview,
                             error = sidebarLogoPreview,

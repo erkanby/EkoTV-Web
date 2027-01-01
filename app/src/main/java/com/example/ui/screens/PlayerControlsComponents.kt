@@ -2293,12 +2293,18 @@ internal fun formatTrackLabel(format: Format, fallback: String): String {
     } else ""
 
     val rawLabel = format.label?.trim().orEmpty()
-    return when {
+    val base = when {
         turkishName.isNotBlank() && rawLabel.isNotBlank() && !rawLabel.contains(turkishName, ignoreCase = true) ->
             "$turkishName ($rawLabel)"
         turkishName.isNotBlank() -> turkishName
         rawLabel.isNotBlank() -> rawLabel
         else -> fallback
+    }
+    val isForced = (format.selectionFlags and androidx.media3.common.C.SELECTION_FLAG_FORCED) != 0
+    return if (isForced && !base.contains("forced", ignoreCase = true) && !base.contains("zorunlu", ignoreCase = true)) {
+        "$base (Forced)"
+    } else {
+        base
     }
 }
 
