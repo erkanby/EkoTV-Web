@@ -31,7 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
@@ -40,7 +40,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
@@ -85,15 +85,19 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -147,7 +151,7 @@ private enum class AppTab(
     LIVE("live", R.string.nav_live, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv),
     MOVIES("movies", R.string.nav_movies, Icons.Rounded.Movie, Icons.Outlined.Movie),
     SERIES("series", R.string.nav_series, Icons.Rounded.Tv, Icons.Outlined.Tv),
-    FAVORITES("favorites", R.string.nav_favorites, Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
+    FAVORITES("favorites", R.string.nav_favorites, Icons.Rounded.Bookmark, Icons.Outlined.BookmarkBorder),
 }
 
 @Composable
@@ -960,6 +964,54 @@ private fun TiviMateCollapsibleSidebar(
                 .padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            // Compact 3D brand emblem at top of collapsible TiviMate sidebar (non-focusable)
+            val sidebarLogoPreview = if (LocalInspectionMode.current) {
+                painterResource(R.drawable.ic_ekotv_3d_tivimate_1798819592521)
+            } else null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (showLabels) 14.dp else 0.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (showLabels) Arrangement.Start else Arrangement.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF0E1821),
+                    border = BorderStroke(0.75.dp, Color(0xFF28425E)),
+                ) {
+                    AsyncImage(
+                        model = R.drawable.ic_ekotv_3d_tivimate_1798819592521,
+                        contentDescription = stringResource(R.string.cd_app_logo),
+                        placeholder = sidebarLogoPreview,
+                        error = sidebarLogoPreview,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+                if (showLabels) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.2.sp,
+                        ),
+                        color = Color(0xFFEAF2FA),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = TiviMateDivider.copy(alpha = 0.65f),
+                thickness = 1.dp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+
             AppTab.entries.forEach { tab ->
                 val selected = !showProfile && !showPlaylists && currentTab == tab
                 TiviMateSidebarRow(

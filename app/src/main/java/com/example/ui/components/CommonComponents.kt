@@ -27,10 +27,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistPlay
@@ -1331,7 +1332,7 @@ fun LiveChannelGridCard(
 }
 
 /**
- * TiviMate v5.x context menu dialog shown on long-press (OK hold / touch hold).
+ * Sleek, compact TiviMate v5.x quick-action menu shown on long-press (OK hold / touch hold).
  */
 @Composable
 fun ItemFavoriteActionDialog(
@@ -1348,8 +1349,6 @@ fun ItemFavoriteActionDialog(
         runCatching { actionFocusRequester.requestFocus() }
     }
 
-    val isPoster = channel.parsedType == StreamContentType.VOD || channel.parsedType == StreamContentType.SERIES
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -1360,8 +1359,7 @@ fun ItemFavoriteActionDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .widthIn(max = 372.dp)
+                .widthIn(min = 216.dp, max = 272.dp)
                 .onPreviewKeyEvent { event ->
                     val code = event.nativeKeyEvent.keyCode
                     val isSelect = code == KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -1392,80 +1390,68 @@ fun ItemFavoriteActionDialog(
                     }
                 }
                 .testTag("item_favorite_action_dialog"),
-            shape = RoundedCornerShape(6.dp),
-            color = TiviMatePanelBg,
-            shadowElevation = 18.dp,
-            border = BorderStroke(1.dp, TiviMateDivider),
+            shape = RoundedCornerShape(8.dp),
+            color = Color(0xFF131C27),
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, Color(0xFF26384C)),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
+                // Compact single-line item strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isPoster) {
-                        PosterThumbnail(
-                            title = channel.title,
-                            posterUrl = channel.logoUrl,
-                            cornerRadius = 4.dp,
-                            modifier = Modifier
-                                .width(36.dp)
-                                .height(52.dp),
-                        )
-                    } else {
-                        ChannelLogo(
-                            title = channel.title,
-                            logoUrl = channel.logoUrl,
-                            size = 34.dp,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = channel.title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (channel.groupName.isNotBlank()) {
-                            Text(
-                                text = channel.groupName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8CA0B6),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    ChannelLogo(
+                        title = channel.title,
+                        logoUrl = channel.logoUrl,
+                        size = 22.dp,
+                    )
+                    Text(
+                        text = channel.title,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color(0xFF9FB4C9),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
 
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
-                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.85f), thickness = 0.75.dp)
 
-                TiviMateDialogMenuRow(
-                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    label = stringResource(
-                        if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites
-                    ),
-                    onClick = onToggleFavorite,
+                Column(
                     modifier = Modifier
-                        .focusRequester(actionFocusRequester)
-                        .testTag("dialog_toggle_favorite_button"),
-                )
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    TiviMateDialogMenuRow(
+                        icon = if (isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        iconTintOverride = if (isFavorite) TiviMateFocusAccent else null,
+                        label = stringResource(
+                            if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites
+                        ),
+                        onClick = onToggleFavorite,
+                        modifier = Modifier
+                            .focusRequester(actionFocusRequester)
+                            .testTag("dialog_toggle_favorite_button"),
+                    )
 
-                TiviMateDialogMenuRow(
-                    icon = null,
-                    label = stringResource(R.string.cancel_action),
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("dialog_favorite_cancel_button"),
-                )
+                    TiviMateDialogMenuRow(
+                        icon = Icons.Rounded.Close,
+                        muted = true,
+                        label = stringResource(R.string.cancel_action),
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("dialog_favorite_cancel_button"),
+                    )
+                }
             }
         }
     }
@@ -1477,42 +1463,55 @@ private fun TiviMateDialogMenuRow(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconTintOverride: Color? = null,
+    muted: Boolean = false,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val bgColor = if (isFocused) TiviMateHighlightBar else Color.Transparent
-    val fgColor = if (isFocused) TiviMateHighlightContent else Color(0xFFE2ECF6)
+    val fgColor = when {
+        isFocused -> TiviMateHighlightContent
+        muted -> Color(0xFF9BB0C6)
+        else -> Color(0xFFE6EFF8)
+    }
+    val iconColor = when {
+        isFocused -> TiviMateHighlightContent
+        iconTintOverride != null -> iconTintOverride
+        muted -> Color(0xFF7E93A8)
+        else -> Color(0xFFCBD9E8)
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
             .height(48.dp)
             .onFocusChanged { state ->
                 val next = state.isFocused || state.hasFocus
                 if (isFocused != next) isFocused = next
             }
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(bgColor)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = fgColor,
-                modifier = Modifier.size(19.dp),
+                tint = iconColor,
+                modifier = Modifier.size(18.dp),
             )
         }
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 14.sp,
                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
             ),
             color = fgColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

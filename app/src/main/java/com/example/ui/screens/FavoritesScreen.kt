@@ -9,18 +9,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -30,7 +35,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,13 +56,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ChannelItem
 import com.example.data.M3uParser
 import com.example.data.StreamContentType
 import com.example.data.UiState
+import com.example.ui.components.CategoryRowCard
 import com.example.ui.components.ChannelCard
 import com.example.ui.components.EmptyArtworkState
+import com.example.ui.components.LiveChannelGridCard
+import com.example.ui.components.LocalNavigationRailFocusRequester
 import com.example.ui.components.PosterMediaCard
 import com.example.ui.components.TiviMateTopHeaderBar
 import com.example.ui.theme.TiviMateDivider
@@ -63,6 +75,19 @@ import com.example.ui.theme.TiviMateFocusFill
 import com.example.ui.theme.TiviMateHighlightBar
 import com.example.ui.theme.TiviMateHighlightContent
 import com.example.ui.theme.TiviMatePanelBg
+import kotlinx.coroutines.delay
+
+private enum class MyListSection(
+    val key: String,
+    val titleRes: Int,
+    val icon: ImageVector,
+) {
+    ALL("all", R.string.favorites_filter_all, Icons.Rounded.Bookmark),
+    LIVE("live", R.string.nav_live, Icons.Rounded.LiveTv),
+    MOVIES("movies", R.string.nav_movies, Icons.Rounded.Movie),
+    SERIES("series", R.string.nav_series, Icons.Rounded.Tv),
+    HISTORY("history", R.string.my_list_history, Icons.Rounded.History),
+}
 
 private data class FavoriteGroupSpec(
     val type: StreamContentType,
@@ -85,20 +110,25 @@ fun FavoritesScreen(
     onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var selectedGroupRaw by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSectionKey by rememberSaveable { mutableStateOf(MyListSection.ALL.key) }
+    var pendingFocusSectionKey by remember { mutableStateOf<String?>(null) }
 
-    val selectedGroupFilter = selectedGroupRaw?.let { StreamContentType.fromRaw(it) }
+    // Debounce focus-driven section switching in the 2-pane TiviMate layout so rapid Up/Down feels effortless
+    LaunchedEffect(pendingFocusSectionKey) {
+        val pending = pendingFocusSectionKey ?: return@LaunchedEffect
+        if (pending == selectedSectionKey) return@LaunchedEffect
+        delay(140L)
+        selectedSectionKey = pending
+    }
+
+    val selectedSection = remember(selectedSectionKey) {
+        MyListSection.entries.firstOrNull { it.key == selectedSectionKey } ?: MyListSection.ALL
+    }
+
     val allChannels = (channelsState as? UiState.Success)?.data.orEmpty()
 
-    val baseTabItems = remember(allChannels, selectedTab, liveStreamUrls, liveArchiveDays) {
-        val base = if (selectedTab == 0) {
-            allChannels.filter { it.favorite }
-        } else {
-            allChannels.filter { it.lastPlayedAt != null }
-                .sortedByDescending { it.lastPlayedAt?.toDate()?.time ?: 0L }
-        }
-        base.map { ch ->
+    fun normalizeItems(raw: List<ChannelItem>): List<ChannelItem> {
+        return raw.map { ch ->
             val isLive = classifyFavoriteGroup(ch, liveStreamUrls) == StreamContentType.LIVE
             val days = liveArchiveDays[ch.streamUrl]
             if (isLive) {
@@ -120,11 +150,22 @@ fun FavoritesScreen(
         }
     }
 
-    val groupedByType = remember(baseTabItems, liveStreamUrls) {
+    val myListAllItems = remember(allChannels, liveStreamUrls, liveArchiveDays) {
+        normalizeItems(allChannels.filter { it.favorite })
+    }
+
+    val historyAllItems = remember(allChannels, liveStreamUrls, liveArchiveDays) {
+        normalizeItems(
+            allChannels.filter { it.lastPlayedAt != null }
+                .sortedByDescending { it.lastPlayedAt?.toDate()?.time ?: 0L }
+        )
+    }
+
+    val myListGrouped = remember(myListAllItems, liveStreamUrls) {
         val live = mutableListOf<ChannelItem>()
         val series = mutableListOf<ChannelItem>()
         val movies = mutableListOf<ChannelItem>()
-        baseTabItems.forEach { ch ->
+        myListAllItems.forEach { ch ->
             when (classifyFavoriteGroup(ch, liveStreamUrls)) {
                 StreamContentType.LIVE -> live.add(ch)
                 StreamContentType.SERIES -> series.add(ch)
@@ -133,38 +174,14 @@ fun FavoritesScreen(
         }
         val (unwatchedSeries, watchedSeries) = series.partition { !it.isWatched }
         val (unwatchedMovies, watchedMovies) = movies.partition { !it.isWatched }
-        Triple(live.toList(), unwatchedSeries + watchedSeries, unwatchedMovies + watchedMovies)
+        Triple(live.toList(), unwatchedMovies + watchedMovies, unwatchedSeries + watchedSeries)
     }
 
-    val liveItems = groupedByType.first
-    val seriesItems = groupedByType.second
-    val movieItems = groupedByType.third
+    val myListLive = myListGrouped.first
+    val myListMovies = myListGrouped.second
+    val myListSeries = myListGrouped.third
 
-    val visibleGroups = remember(liveItems, seriesItems, movieItems, selectedGroupFilter) {
-        val allGroups = listOf(
-            FavoriteGroupSpec(
-                type = StreamContentType.LIVE,
-                titleRes = R.string.nav_live,
-                icon = Icons.Rounded.LiveTv,
-                items = liveItems,
-            ),
-            FavoriteGroupSpec(
-                type = StreamContentType.SERIES,
-                titleRes = R.string.nav_series,
-                icon = Icons.Rounded.Tv,
-                items = seriesItems,
-            ),
-            FavoriteGroupSpec(
-                type = StreamContentType.VOD,
-                titleRes = R.string.nav_movies,
-                icon = Icons.Rounded.Movie,
-                items = movieItems,
-            ),
-        )
-        allGroups.filter { spec ->
-            spec.items.isNotEmpty() && (selectedGroupFilter == null || selectedGroupFilter == spec.type)
-        }
-    }
+    val navRailFocusRequester = LocalNavigationRailFocusRequester.current
 
     BoxWithConstraints(
         modifier = modifier
@@ -172,196 +189,589 @@ fun FavoritesScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         val isCompactLandscape = maxWidth >= 520.dp && maxHeight < 500.dp
-        val useTwoColumns = maxWidth >= 920.dp
-        val horizontalPad = if (isCompactLandscape) 14.dp else if (maxWidth >= 700.dp) 22.dp else 16.dp
-        val effectiveContentWidth = maxWidth - (horizontalPad * 2)
-        val targetPosterWidth = if (isCompactLandscape) 114.dp else if (maxWidth >= 700.dp) 142.dp else 112.dp
-        val posterCols = ((effectiveContentWidth + 12.dp) / (targetPosterWidth + 12.dp))
-            .toInt()
-            .coerceIn(3, 7)
+        val useSplitLayout = maxWidth >= 680.dp || isCompactLandscape
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            TiviMateTopHeaderBar(
-                title = stringResource(R.string.favorites_title),
-                subtitle = "${baseTabItems.size} içerik",
-                userDisplayName = userDisplayName,
-                userPhotoUrl = userPhotoUrl,
-                onOpenPlaylists = onOpenPlaylists,
-                onOpenProfile = onOpenProfile,
-                compact = isCompactLandscape,
-            )
+        if (useSplitLayout) {
+            // Authentic TiviMate v5.x "Listem" 2-pane split layout (Left category rail + Right content pane)
+            val leftPaneWidth = if (isCompactLandscape) 210.dp else 238.dp
+            val rightPaneWidth = (maxWidth - leftPaneWidth - 1.dp).coerceAtLeast(300.dp)
+            val rightPad = if (isCompactLandscape) 14.dp else 20.dp
+            val targetPosterWidth = if (isCompactLandscape) 114.dp else 136.dp
+            val posterCols = (((rightPaneWidth - rightPad * 2) + 10.dp) / (targetPosterWidth + 10.dp))
+                .toInt()
+                .coerceIn(3, 7)
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    start = horizontalPad,
-                    end = horizontalPad,
-                    top = if (isCompactLandscape) 10.dp else 14.dp,
-                    bottom = if (isCompactLandscape) 24.dp else 96.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
-            ) {
-                item(key = "segmented") {
-                    val tabs = listOf(
-                        stringResource(R.string.tab_favorites),
-                        stringResource(R.string.tab_history),
-                    )
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Left recessed TiviMate category list
+                Column(
+                    modifier = Modifier
+                        .width(leftPaneWidth)
+                        .fillMaxHeight()
+                        .background(TiviMatePanelBg)
+                        .padding(vertical = if (isCompactLandscape) 8.dp else 12.dp),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(TiviMatePanelBg)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        tabs.forEachIndexed { idx, label ->
-                            TiviMateFavSegmentTab(
-                                label = label,
-                                selected = selectedTab == idx,
-                                onClick = { selectedTab = idx },
-                                modifier = Modifier.weight(1f),
+                        Text(
+                            text = stringResource(R.string.favorites_title),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = if (isCompactLandscape) 15.sp else 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = myListAllItems.size.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = Color(0xFF7D92A8),
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = TiviMateDivider.copy(alpha = 0.7f),
+                        thickness = 0.75.dp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+
+                    val leftFocusModifier = Modifier.focusProperties {
+                        if (navRailFocusRequester != null) {
+                            left = navRailFocusRequester
+                        }
+                    }
+
+                    val myListSections = listOf(
+                        MyListSection.ALL to myListAllItems.size,
+                        MyListSection.LIVE to myListLive.size,
+                        MyListSection.MOVIES to myListMovies.size,
+                        MyListSection.SERIES to myListSeries.size,
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(
+                            items = myListSections,
+                            key = { it.first.key },
+                        ) { (section, count) ->
+                            CategoryRowCard(
+                                name = stringResource(section.titleRes),
+                                count = count,
+                                highlighted = selectedSection == section,
+                                compact = isCompactLandscape,
+                                onClick = {
+                                    pendingFocusSectionKey = null
+                                    selectedSectionKey = section.key
+                                },
+                                onFocused = {
+                                    pendingFocusSectionKey = section.key
+                                },
+                                cardFocusModifier = leftFocusModifier,
+                                modifier = Modifier.testTag("mylist_section_${section.key}"),
+                            )
+                        }
+
+                        item(key = "history_divider") {
+                            HorizontalDivider(
+                                color = TiviMateDivider.copy(alpha = 0.65f),
+                                thickness = 0.75.dp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+
+                        item(key = MyListSection.HISTORY.key) {
+                            CategoryRowCard(
+                                name = stringResource(MyListSection.HISTORY.titleRes),
+                                count = historyAllItems.size,
+                                highlighted = selectedSection == MyListSection.HISTORY,
+                                compact = isCompactLandscape,
+                                onClick = {
+                                    pendingFocusSectionKey = null
+                                    selectedSectionKey = MyListSection.HISTORY.key
+                                },
+                                onFocused = {
+                                    pendingFocusSectionKey = MyListSection.HISTORY.key
+                                },
+                                cardFocusModifier = leftFocusModifier,
+                                modifier = Modifier.testTag("mylist_section_history"),
                             )
                         }
                     }
                 }
 
-                if (baseTabItems.isNotEmpty()) {
-                    item(key = "group_filter_chips") {
-                        val allLabel = stringResource(R.string.favorites_filter_all)
-                        val liveLabel = stringResource(R.string.nav_live)
-                        val seriesLabel = stringResource(R.string.nav_series)
-                        val moviesLabel = stringResource(R.string.nav_movies)
+                VerticalDivider(color = TiviMateDivider, thickness = 1.dp)
 
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
+                // Right content pane
+                val activeCount = when (selectedSection) {
+                    MyListSection.ALL -> myListAllItems.size
+                    MyListSection.LIVE -> myListLive.size
+                    MyListSection.MOVIES -> myListMovies.size
+                    MyListSection.SERIES -> myListSeries.size
+                    MyListSection.HISTORY -> historyAllItems.size
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    // Clean, flat TiviMate pane header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = rightPad,
+                                vertical = if (isCompactLandscape) 9.dp else 13.dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            item(key = "chip_all") {
-                                TiviMateFavFilterTab(
-                                    label = "$allLabel (${baseTabItems.size})",
-                                    icon = null,
-                                    selected = selectedGroupFilter == null,
-                                    onClick = { selectedGroupRaw = null },
-                                    modifier = Modifier.testTag("fav_filter_all"),
-                                )
-                            }
-                            item(key = "chip_live") {
-                                TiviMateFavFilterTab(
-                                    label = "$liveLabel (${liveItems.size})",
-                                    icon = Icons.Rounded.LiveTv,
-                                    selected = selectedGroupFilter == StreamContentType.LIVE,
-                                    onClick = {
-                                        selectedGroupRaw = if (selectedGroupFilter == StreamContentType.LIVE) {
-                                            null
-                                        } else {
-                                            StreamContentType.LIVE.raw
+                            Icon(
+                                imageVector = selectedSection.icon,
+                                contentDescription = null,
+                                tint = TiviMateFocusAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(selectedSection.titleRes),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = if (isCompactLandscape) 15.sp else 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = "$activeCount içerik",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = Color(0xFF7D92A8),
+                        )
+                    }
+                    HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.7f), thickness = 0.75.dp)
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            start = if (selectedSection == MyListSection.LIVE) 8.dp else rightPad,
+                            end = if (selectedSection == MyListSection.LIVE) 8.dp else rightPad,
+                            top = if (isCompactLandscape) 8.dp else 12.dp,
+                            bottom = if (isCompactLandscape) 24.dp else 44.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(
+                            if (selectedSection == MyListSection.LIVE) 0.dp
+                            else if (isCompactLandscape) 8.dp else 12.dp
+                        ),
+                    ) {
+                        when (selectedSection) {
+                            MyListSection.ALL -> {
+                                if (myListAllItems.isEmpty()) {
+                                    item(key = "empty_mylist_all") {
+                                        EmptyArtworkState(
+                                            title = stringResource(R.string.favorites_empty_title),
+                                            description = stringResource(R.string.favorites_empty_desc),
+                                        )
+                                    }
+                                } else {
+                                    if (myListLive.isNotEmpty()) {
+                                        item(key = "split_header_live") {
+                                            FavoritesGroupHeader(
+                                                icon = Icons.Rounded.LiveTv,
+                                                title = stringResource(R.string.nav_live),
+                                                count = myListLive.size,
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.testTag("fav_filter_live"),
-                                )
-                            }
-                            item(key = "chip_series") {
-                                TiviMateFavFilterTab(
-                                    label = "$seriesLabel (${seriesItems.size})",
-                                    icon = Icons.Rounded.Tv,
-                                    selected = selectedGroupFilter == StreamContentType.SERIES,
-                                    onClick = {
-                                        selectedGroupRaw = if (selectedGroupFilter == StreamContentType.SERIES) {
-                                            null
-                                        } else {
-                                            StreamContentType.SERIES.raw
+                                        itemsIndexed(
+                                            items = myListLive,
+                                            key = { _, ch -> "split_all_live_${ch.id}" },
+                                        ) { index, channel ->
+                                            LiveChannelGridCard(
+                                                channel = channel,
+                                                channelNumber = index + 1,
+                                                compact = isCompactLandscape,
+                                                onPlay = { onPlayChannel(channel) },
+                                                onToggleFavorite = { onToggleFavorite(channel) },
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.testTag("fav_filter_series"),
-                                )
-                            }
-                            item(key = "chip_movies") {
-                                TiviMateFavFilterTab(
-                                    label = "$moviesLabel (${movieItems.size})",
-                                    icon = Icons.Rounded.Movie,
-                                    selected = selectedGroupFilter == StreamContentType.VOD,
-                                    onClick = {
-                                        selectedGroupRaw = if (selectedGroupFilter == StreamContentType.VOD) {
-                                            null
-                                        } else {
-                                            StreamContentType.VOD.raw
+                                    }
+                                    if (myListMovies.isNotEmpty()) {
+                                        item(key = "split_header_movies") {
+                                            FavoritesGroupHeader(
+                                                icon = Icons.Rounded.Movie,
+                                                title = stringResource(R.string.nav_movies),
+                                                count = myListMovies.size,
+                                                modifier = Modifier.padding(top = if (myListLive.isNotEmpty()) 10.dp else 0.dp),
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.testTag("fav_filter_movies"),
-                                )
+                                        favoritePosterGridItems(
+                                            tab = 0,
+                                            groupType = StreamContentType.VOD,
+                                            itemsList = myListMovies,
+                                            cols = posterCols,
+                                            onPlayChannel = onPlayChannel,
+                                            onToggleFavorite = onToggleFavorite,
+                                        )
+                                    }
+                                    if (myListSeries.isNotEmpty()) {
+                                        item(key = "split_header_series") {
+                                            FavoritesGroupHeader(
+                                                icon = Icons.Rounded.Tv,
+                                                title = stringResource(R.string.nav_series),
+                                                count = myListSeries.size,
+                                                modifier = Modifier.padding(
+                                                    top = if (myListLive.isNotEmpty() || myListMovies.isNotEmpty()) 10.dp else 0.dp
+                                                ),
+                                            )
+                                        }
+                                        favoritePosterGridItems(
+                                            tab = 0,
+                                            groupType = StreamContentType.SERIES,
+                                            itemsList = myListSeries,
+                                            cols = posterCols,
+                                            onPlayChannel = onPlayChannel,
+                                            onToggleFavorite = onToggleFavorite,
+                                        )
+                                    }
+                                }
+                            }
+
+                            MyListSection.LIVE -> {
+                                if (myListLive.isEmpty()) {
+                                    item(key = "empty_mylist_live") {
+                                        EmptyArtworkState(
+                                            title = stringResource(R.string.favorites_group_empty_title),
+                                            description = stringResource(R.string.favorites_empty_desc),
+                                        )
+                                    }
+                                } else {
+                                    itemsIndexed(
+                                        items = myListLive,
+                                        key = { _, ch -> "split_live_${ch.id}" },
+                                    ) { index, channel ->
+                                        LiveChannelGridCard(
+                                            channel = channel,
+                                            channelNumber = index + 1,
+                                            compact = isCompactLandscape,
+                                            onPlay = { onPlayChannel(channel) },
+                                            onToggleFavorite = { onToggleFavorite(channel) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            MyListSection.MOVIES -> {
+                                if (myListMovies.isEmpty()) {
+                                    item(key = "empty_mylist_movies") {
+                                        EmptyArtworkState(
+                                            title = stringResource(R.string.favorites_group_empty_title),
+                                            description = stringResource(R.string.favorites_empty_desc),
+                                        )
+                                    }
+                                } else {
+                                    favoritePosterGridItems(
+                                        tab = 0,
+                                        groupType = StreamContentType.VOD,
+                                        itemsList = myListMovies,
+                                        cols = posterCols,
+                                        onPlayChannel = onPlayChannel,
+                                        onToggleFavorite = onToggleFavorite,
+                                    )
+                                }
+                            }
+
+                            MyListSection.SERIES -> {
+                                if (myListSeries.isEmpty()) {
+                                    item(key = "empty_mylist_series") {
+                                        EmptyArtworkState(
+                                            title = stringResource(R.string.favorites_group_empty_title),
+                                            description = stringResource(R.string.favorites_empty_desc),
+                                        )
+                                    }
+                                } else {
+                                    favoritePosterGridItems(
+                                        tab = 0,
+                                        groupType = StreamContentType.SERIES,
+                                        itemsList = myListSeries,
+                                        cols = posterCols,
+                                        onPlayChannel = onPlayChannel,
+                                        onToggleFavorite = onToggleFavorite,
+                                    )
+                                }
+                            }
+
+                            MyListSection.HISTORY -> {
+                                if (historyAllItems.isEmpty()) {
+                                    item(key = "empty_mylist_history") {
+                                        EmptyArtworkState(
+                                            title = stringResource(R.string.history_empty_title),
+                                            description = stringResource(R.string.history_empty_desc),
+                                        )
+                                    }
+                                } else {
+                                    favoriteChannelCardItems(
+                                        tab = 1,
+                                        groupType = StreamContentType.VOD,
+                                        itemsList = historyAllItems,
+                                        useTwoColumns = rightPaneWidth >= 760.dp,
+                                        onPlayChannel = onPlayChannel,
+                                        onToggleFavorite = onToggleFavorite,
+                                        onClearProgress = onClearProgress,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+        } else {
+            // Narrow portrait phone layout: clean flat TiviMate top bar + Listem / Geçmiş tabs + filter strip
+            var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+            var selectedGroupRaw by rememberSaveable { mutableStateOf<String?>(null) }
+            val selectedGroupFilter = selectedGroupRaw?.let { StreamContentType.fromRaw(it) }
 
-            if (baseTabItems.isEmpty()) {
-                item(key = "empty") {
-                    EmptyArtworkState(
-                        title = if (selectedTab == 0) {
-                            stringResource(R.string.favorites_empty_title)
-                        } else {
-                            stringResource(R.string.history_empty_title)
-                        },
-                        description = if (selectedTab == 0) {
-                            stringResource(R.string.favorites_empty_desc)
-                        } else {
-                            stringResource(R.string.history_empty_desc)
-                        },
-                    )
+            val baseTabItems = if (selectedTab == 0) myListAllItems else historyAllItems
+            val tabGrouped = remember(baseTabItems, liveStreamUrls) {
+                val live = mutableListOf<ChannelItem>()
+                val series = mutableListOf<ChannelItem>()
+                val movies = mutableListOf<ChannelItem>()
+                baseTabItems.forEach { ch ->
+                    when (classifyFavoriteGroup(ch, liveStreamUrls)) {
+                        StreamContentType.LIVE -> live.add(ch)
+                        StreamContentType.SERIES -> series.add(ch)
+                        StreamContentType.VOD -> movies.add(ch)
+                    }
                 }
-            } else if (visibleGroups.isEmpty()) {
-                item(key = "group_empty") {
-                    EmptyArtworkState(
-                        title = stringResource(R.string.favorites_group_empty_title),
-                        description = stringResource(R.string.favorites_group_empty_desc),
-                        primaryButtonLabel = if (selectedGroupFilter != null) {
-                            stringResource(R.string.favorites_show_all_action)
-                        } else null,
-                        onPrimaryClick = {
-                            selectedGroupRaw = null
-                        },
-                    )
+                val (unwatchedSeries, watchedSeries) = series.partition { !it.isWatched }
+                val (unwatchedMovies, watchedMovies) = movies.partition { !it.isWatched }
+                Triple(live.toList(), unwatchedSeries + watchedSeries, unwatchedMovies + watchedMovies)
+            }
+            val liveItems = tabGrouped.first
+            val seriesItems = tabGrouped.second
+            val movieItems = tabGrouped.third
+
+            val visibleGroups = remember(liveItems, seriesItems, movieItems, selectedGroupFilter) {
+                listOf(
+                    FavoriteGroupSpec(StreamContentType.LIVE, R.string.nav_live, Icons.Rounded.LiveTv, liveItems),
+                    FavoriteGroupSpec(StreamContentType.VOD, R.string.nav_movies, Icons.Rounded.Movie, movieItems),
+                    FavoriteGroupSpec(StreamContentType.SERIES, R.string.nav_series, Icons.Rounded.Tv, seriesItems),
+                ).filter { spec ->
+                    spec.items.isNotEmpty() && (selectedGroupFilter == null || selectedGroupFilter == spec.type)
                 }
-            } else {
-                visibleGroups.forEachIndexed { groupIdx, group ->
-                    item(key = "group_header_${selectedTab}_${group.type.raw}") {
-                        FavoritesGroupHeader(
-                            type = group.type,
-                            icon = group.icon,
-                            title = stringResource(group.titleRes),
-                            count = group.items.size,
-                            modifier = Modifier.padding(top = if (groupIdx == 0) 2.dp else 10.dp),
+            }
+
+            val horizontalPad = 16.dp
+            val effectiveContentWidth = maxWidth - (horizontalPad * 2)
+            val posterCols = ((effectiveContentWidth + 10.dp) / (112.dp + 10.dp)).toInt().coerceIn(3, 5)
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                TiviMateTopHeaderBar(
+                    title = stringResource(R.string.favorites_title),
+                    subtitle = "${baseTabItems.size} içerik",
+                    userDisplayName = userDisplayName,
+                    userPhotoUrl = userPhotoUrl,
+                    onOpenPlaylists = onOpenPlaylists,
+                    onOpenProfile = onOpenProfile,
+                    compact = false,
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = horizontalPad,
+                        end = horizontalPad,
+                        top = 12.dp,
+                        bottom = 96.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "segmented") {
+                        val tabs = listOf(
+                            stringResource(R.string.tab_favorites),
+                            stringResource(R.string.tab_history),
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(TiviMatePanelBg)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            tabs.forEachIndexed { idx, label ->
+                                TiviMateFavSegmentTab(
+                                    label = label,
+                                    selected = selectedTab == idx,
+                                    onClick = { selectedTab = idx },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
                     }
 
-                    val usePosterCards = selectedTab == 0 &&
-                        (group.type == StreamContentType.SERIES || group.type == StreamContentType.VOD)
+                    if (baseTabItems.isNotEmpty()) {
+                        item(key = "group_filter_chips") {
+                            val allLabel = stringResource(R.string.favorites_filter_all)
+                            val liveLabel = stringResource(R.string.nav_live)
+                            val moviesLabel = stringResource(R.string.nav_movies)
+                            val seriesLabel = stringResource(R.string.nav_series)
 
-                    if (usePosterCards) {
-                        favoritePosterGridItems(
-                            tab = selectedTab,
-                            groupType = group.type,
-                            itemsList = group.items,
-                            cols = posterCols,
-                            onPlayChannel = onPlayChannel,
-                            onToggleFavorite = onToggleFavorite,
-                        )
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                item(key = "chip_all") {
+                                    TiviMateFavFilterTab(
+                                        label = "$allLabel (${baseTabItems.size})",
+                                        icon = null,
+                                        selected = selectedGroupFilter == null,
+                                        onClick = { selectedGroupRaw = null },
+                                        modifier = Modifier.testTag("fav_filter_all"),
+                                    )
+                                }
+                                item(key = "chip_live") {
+                                    TiviMateFavFilterTab(
+                                        label = "$liveLabel (${liveItems.size})",
+                                        icon = Icons.Rounded.LiveTv,
+                                        selected = selectedGroupFilter == StreamContentType.LIVE,
+                                        onClick = {
+                                            selectedGroupRaw = if (selectedGroupFilter == StreamContentType.LIVE) {
+                                                null
+                                            } else {
+                                                StreamContentType.LIVE.raw
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("fav_filter_live"),
+                                    )
+                                }
+                                item(key = "chip_movies") {
+                                    TiviMateFavFilterTab(
+                                        label = "$moviesLabel (${movieItems.size})",
+                                        icon = Icons.Rounded.Movie,
+                                        selected = selectedGroupFilter == StreamContentType.VOD,
+                                        onClick = {
+                                            selectedGroupRaw = if (selectedGroupFilter == StreamContentType.VOD) {
+                                                null
+                                            } else {
+                                                StreamContentType.VOD.raw
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("fav_filter_movies"),
+                                    )
+                                }
+                                item(key = "chip_series") {
+                                    TiviMateFavFilterTab(
+                                        label = "$seriesLabel (${seriesItems.size})",
+                                        icon = Icons.Rounded.Tv,
+                                        selected = selectedGroupFilter == StreamContentType.SERIES,
+                                        onClick = {
+                                            selectedGroupRaw = if (selectedGroupFilter == StreamContentType.SERIES) {
+                                                null
+                                            } else {
+                                                StreamContentType.SERIES.raw
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("fav_filter_series"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (baseTabItems.isEmpty()) {
+                        item(key = "empty") {
+                            EmptyArtworkState(
+                                title = if (selectedTab == 0) {
+                                    stringResource(R.string.favorites_empty_title)
+                                } else {
+                                    stringResource(R.string.history_empty_title)
+                                },
+                                description = if (selectedTab == 0) {
+                                    stringResource(R.string.favorites_empty_desc)
+                                } else {
+                                    stringResource(R.string.history_empty_desc)
+                                },
+                            )
+                        }
+                    } else if (visibleGroups.isEmpty()) {
+                        item(key = "group_empty") {
+                            EmptyArtworkState(
+                                title = stringResource(R.string.favorites_group_empty_title),
+                                description = stringResource(R.string.favorites_group_empty_desc),
+                                primaryButtonLabel = if (selectedGroupFilter != null) {
+                                    stringResource(R.string.favorites_show_all_action)
+                                } else null,
+                                onPrimaryClick = { selectedGroupRaw = null },
+                            )
+                        }
                     } else {
-                        favoriteChannelCardItems(
-                            tab = selectedTab,
-                            groupType = group.type,
-                            itemsList = group.items,
-                            useTwoColumns = useTwoColumns,
-                            onPlayChannel = onPlayChannel,
-                            onToggleFavorite = onToggleFavorite,
-                            onClearProgress = onClearProgress,
-                        )
+                        visibleGroups.forEachIndexed { groupIdx, group ->
+                            item(key = "group_header_${selectedTab}_${group.type.raw}") {
+                                FavoritesGroupHeader(
+                                    icon = group.icon,
+                                    title = stringResource(group.titleRes),
+                                    count = group.items.size,
+                                    modifier = Modifier.padding(top = if (groupIdx == 0) 2.dp else 10.dp),
+                                )
+                            }
+
+                            when {
+                                selectedTab == 0 && (group.type == StreamContentType.SERIES || group.type == StreamContentType.VOD) -> {
+                                    favoritePosterGridItems(
+                                        tab = selectedTab,
+                                        groupType = group.type,
+                                        itemsList = group.items,
+                                        cols = posterCols,
+                                        onPlayChannel = onPlayChannel,
+                                        onToggleFavorite = onToggleFavorite,
+                                    )
+                                }
+
+                                selectedTab == 0 && group.type == StreamContentType.LIVE -> {
+                                    itemsIndexed(
+                                        items = group.items,
+                                        key = { _, ch -> "phone_live_${ch.id}" },
+                                    ) { index, channel ->
+                                        LiveChannelGridCard(
+                                            channel = channel,
+                                            channelNumber = index + 1,
+                                            onPlay = { onPlayChannel(channel) },
+                                            onToggleFavorite = { onToggleFavorite(channel) },
+                                        )
+                                    }
+                                }
+
+                                else -> {
+                                    favoriteChannelCardItems(
+                                        tab = selectedTab,
+                                        groupType = group.type,
+                                        itemsList = group.items,
+                                        useTwoColumns = false,
+                                        onPlayChannel = onPlayChannel,
+                                        onToggleFavorite = onToggleFavorite,
+                                        onClearProgress = onClearProgress,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -503,7 +913,7 @@ private fun TiviMateFavSegmentTab(
 
     Box(
         modifier = modifier
-            .height(44.dp)
+            .height(48.dp)
             .onFocusChanged { state ->
                 val next = state.isFocused || state.hasFocus
                 if (isFocused != next) isFocused = next
@@ -555,7 +965,7 @@ private fun TiviMateFavFilterTab(
 
     Row(
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .onFocusChanged { state ->
                 val next = state.isFocused || state.hasFocus
                 if (isFocused != next) isFocused = next
@@ -589,7 +999,6 @@ private fun TiviMateFavFilterTab(
 
 @Composable
 private fun FavoritesGroupHeader(
-    type: StreamContentType,
     icon: ImageVector,
     title: String,
     count: Int,

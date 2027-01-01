@@ -23,10 +23,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
@@ -473,9 +474,7 @@ private fun RemoveRecentConfirmDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 384.dp)
+                .widthIn(min = 216.dp, max = 272.dp)
                 .onPreviewKeyEvent { event ->
                     val code = event.nativeKeyEvent.keyCode
                     val isSelectKey = code == KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -504,78 +503,75 @@ private fun RemoveRecentConfirmDialog(
                         else -> false
                     }
                 },
-            shape = RoundedCornerShape(6.dp),
-            color = TiviMatePanelBg,
-            shadowElevation = 18.dp,
-            border = BorderStroke(1.dp, TiviMateDivider),
+            shape = RoundedCornerShape(8.dp),
+            color = Color(0xFF131C27),
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, Color(0xFF26384C)),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ChannelLogo(
                         title = targetItem.title,
                         logoUrl = targetItem.logoUrl,
-                        size = 34.dp,
+                        size = 22.dp,
                     )
-                    Column(
+                    Text(
+                        text = targetItem.title,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color(0xFF9FB4C9),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = targetItem.title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (targetItem.groupName.isNotBlank()) {
-                            Text(
-                                text = targetItem.groupName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8CA0B6),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    )
                 }
 
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
-                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.85f), thickness = 0.75.dp)
 
-                HomeDialogActionRow(
-                    icon = if (targetItem.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    label = if (targetItem.favorite) "Favorilerden Çıkar" else "Favorilere Ekle",
-                    onClick = onToggleFavorite,
+                Column(
                     modifier = Modifier
-                        .focusRequester(favoriteFocusRequester)
-                        .testTag("toggle_favorite_recent_button"),
-                )
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    HomeDialogActionRow(
+                        icon = if (targetItem.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        iconTintOverride = if (targetItem.favorite) TiviMateFocusAccent else null,
+                        label = stringResource(
+                            if (targetItem.favorite) R.string.remove_from_favorites else R.string.add_to_favorites
+                        ),
+                        onClick = onToggleFavorite,
+                        modifier = Modifier
+                            .focusRequester(favoriteFocusRequester)
+                            .testTag("toggle_favorite_recent_button"),
+                    )
 
-                HomeDialogActionRow(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = stringResource(R.string.remove_recent_title),
-                    destructive = true,
-                    onClick = onConfirm,
-                    modifier = Modifier.testTag("confirm_remove_recent_button"),
-                )
+                    HomeDialogActionRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = stringResource(R.string.remove_recent_title),
+                        destructive = true,
+                        onClick = onConfirm,
+                        modifier = Modifier.testTag("confirm_remove_recent_button"),
+                    )
 
-                HomeDialogActionRow(
-                    icon = null,
-                    label = stringResource(R.string.cancel_action),
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("cancel_remove_recent_button"),
-                )
+                    HomeDialogActionRow(
+                        icon = Icons.Rounded.Close,
+                        muted = true,
+                        label = stringResource(R.string.cancel_action),
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("cancel_remove_recent_button"),
+                    )
+                }
             }
         }
     }
@@ -586,6 +582,8 @@ private fun HomeDialogActionRow(
     icon: ImageVector?,
     label: String,
     destructive: Boolean = false,
+    muted: Boolean = false,
+    iconTintOverride: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -593,40 +591,49 @@ private fun HomeDialogActionRow(
     val bgColor = if (isFocused) TiviMateHighlightBar else Color.Transparent
     val fgColor = when {
         isFocused -> TiviMateHighlightContent
-        destructive -> MaterialTheme.colorScheme.error
-        else -> Color(0xFFE2ECF6)
+        destructive -> Color(0xFFF27A7A)
+        muted -> Color(0xFF9BB0C6)
+        else -> Color(0xFFE6EFF8)
+    }
+    val iconColor = when {
+        isFocused -> TiviMateHighlightContent
+        iconTintOverride != null -> iconTintOverride
+        destructive -> Color(0xFFF27A7A)
+        muted -> Color(0xFF7E93A8)
+        else -> Color(0xFFCBD9E8)
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
             .height(48.dp)
             .onFocusChanged { state ->
                 val next = state.isFocused || state.hasFocus
                 if (isFocused != next) isFocused = next
             }
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(bgColor)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = fgColor,
-                modifier = Modifier.size(19.dp),
+                tint = iconColor,
+                modifier = Modifier.size(18.dp),
             )
         }
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 14.sp,
                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
             ),
             color = fgColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

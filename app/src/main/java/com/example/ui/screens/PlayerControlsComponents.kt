@@ -51,14 +51,14 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
@@ -351,7 +351,7 @@ internal fun PlayerTopHeader(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (channel.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                imageVector = if (channel.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                 contentDescription = stringResource(R.string.cd_favorite),
                                 tint = if (channel.favorite) MaterialTheme.colorScheme.primary else Color.White,
                                 modifier = Modifier.size(21.dp),

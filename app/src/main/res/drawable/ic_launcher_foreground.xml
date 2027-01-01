@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_ekotv_logo_3d_1798446801440"
+        android:drawable="@drawable/ic_ekotv_3d_tivimate_1798819592521"
         android:gravity="center" />
 </layer-list>

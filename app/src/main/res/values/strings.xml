@@ -8,8 +8,8 @@
     <string name="feature_hls_desc">M3U8, MP4 ve canlı yayınlar için Media3 motoru</string>
     <string name="feature_sync_title">Anlık Bulut Senkronu</string>
     <string name="feature_sync_desc">Kaldığın saniye, kanal ve cihaz bilgisi eşzamanlanır</string>
-    <string name="feature_fav_title">Listeler &amp; Favoriler</string>
-    <string name="feature_fav_desc">Tüm cihazlarında aynı favoriler ve izleme geçmişi</string>
+    <string name="feature_fav_title">Listem &amp; Geçmiş</string>
+    <string name="feature_fav_desc">Tüm cihazlarında aynı listem ve izleme geçmişi</string>
 
     <string name="nav_home">Ana Sayfa</string>
     <string name="nav_search">Ara</string>
@@ -17,7 +17,7 @@
     <string name="nav_series">Diziler</string>
     <string name="nav_movies">Filmler</string>
     <string name="nav_playlists">Listeler</string>
-    <string name="nav_favorites">Favoriler</string>
+    <string name="nav_favorites">Listem</string>
     <string name="nav_profile">Profil</string>
 
     <string name="global_search_title">Genel Arama</string>
@@ -77,11 +77,12 @@
     <string name="stream_url_label">Yayın Adresi (HTTP/HTTPS)</string>
     <string name="save_and_sync">Kaydet ve Eşitle</string>
 
-    <string name="favorites_title">Favoriler ve Geçmiş</string>
-    <string name="tab_favorites">Favoriler</string>
+    <string name="favorites_title">Listem</string>
+    <string name="tab_favorites">Listem</string>
     <string name="tab_history">Geçmiş</string>
-    <string name="favorites_empty_title">Favori kanal yok</string>
-    <string name="favorites_empty_desc">Kanalların yanındaki kalp simgesine dokunarak tüm cihazlarında görebileceğin favorilere ekle.</string>
+    <string name="my_list_history">İzleme Geçmişi</string>
+    <string name="favorites_empty_title">Listeniz henüz boş</string>
+    <string name="favorites_empty_desc">Bir kanal, film veya diziye basılı tutarak Listem bölümüne ekleyebilirsiniz.</string>
     <string name="history_empty_title">İzleme geçmişi boş</string>
     <string name="history_empty_desc">Bir yayın açtığında kaldığın nokta burada ve diğer cihazlarında görünür.</string>
     <string name="clear_progress">İlerlemeyi Sıfırla</string>
@@ -94,7 +95,7 @@
     <string name="sign_out">Çıkış Yap</string>
     <string name="stats_playlists">Liste</string>
     <string name="stats_channels">Kanal</string>
-    <string name="stats_favorites">Favori</string>
+    <string name="stats_favorites">Listem</string>
 
     <string name="player_retry">Tekrar Dene</string>
     <string name="player_back">Geri Dön</string>
@@ -102,7 +103,7 @@
     <string name="player_saved_cloud">Buluta kaydedildi</string>
     <string name="player_resumed_toast">Kaldığın noktadan devam edildi: %1$s</string>
     <string name="cd_app_logo">EkoTV simgesi</string>
-    <string name="cd_favorite">Favorilere ekle veya çıkar</string>
+    <string name="cd_favorite">Listeme ekle veya çıkar</string>
     <string name="cd_back">Geri</string>
     <string name="cd_play_pause">Oynat veya duraklat</string>
     <string name="cd_rewind">Geri sar</string>
@@ -170,10 +171,10 @@
     <string name="channel_drawer_search_hint">Bu kategoride ara…</string>
     <string name="channel_drawer_empty">Bu kategoride başka kanal bulunamadı.</string>
     <string name="cd_video_quality">Yayın kalitesi ve FPS</string>
-    <string name="remove_recent_title">Son İzlenenlerden Kaldır</string>
+    <string name="remove_recent_title">Geçmişten Kaldır</string>
     <string name="remove_recent_subtitle">İzleme geçmişinden temizle</string>
     <string name="remove_recent_message">\"%1$s\" son izlenenler listenizden kaldırılsın mı?</string>
-    <string name="remove_recent_hint">Kanal listeniz ve favorileriniz etkilenmez.</string>
+    <string name="remove_recent_hint">Kanal listeniz ve Listem kayıtlarınız etkilenmez.</string>
     <string name="remove_recent_action">Kaldır</string>
     <string name="cancel_action">İptal</string>
     <string name="favorites_filter_all">Tümü</string>
@@ -189,6 +190,6 @@
     <string name="watched_badge">İzlendi</string>
     <string name="rewatch_button">Tekrar İzle</string>
     <string name="next_episode_button">Sonraki Bölüm</string>
-    <string name="add_to_favorites">Favorilere Ekle</string>
-    <string name="remove_from_favorites">Favorilerden Çıkar</string>
+    <string name="add_to_favorites">Listeme Ekle</string>
+    <string name="remove_from_favorites">Listemden Çıkar</string>
 </resources>

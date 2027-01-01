@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +79,9 @@ fun AuthScreen(
     val heroPreview = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_auth_hero_1798105542775)
     } else null
+    val logoPreview = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.ic_ekotv_3d_tivimate_1798819592521)
+    } else null
 
     Box(
         modifier = modifier
@@ -132,18 +134,20 @@ fun AuthScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF0B1014),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF0E1821),
                     shadowElevation = 10.dp,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    border = BorderStroke(1.dp, Color(0xFF28425E)),
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
+                    AsyncImage(
+                        model = R.drawable.ic_ekotv_3d_tivimate_1798819592521,
                         contentDescription = stringResource(R.string.cd_app_logo),
+                        placeholder = logoPreview,
+                        error = logoPreview,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(50.dp)
-                            .clip(RoundedCornerShape(16.dp)),
+                            .clip(RoundedCornerShape(14.dp)),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
