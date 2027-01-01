@@ -189,22 +189,24 @@ fun Modifier.tvAwareClickable(
         )
 }
 
+val LocalUsingSideRail = staticCompositionLocalOf { false }
+
 /**
- * Refined, GPU-only TV focus highlight with subtle 3D scale lift and soft rim halo.
+ * Refined, GPU-only TV focus highlight with crisp TiviMate v5.x bright icy-white focus frame.
  * Keeps the modifier chain 100% structurally invariant across focus changes so Compose never
  * detaches/recreates the FocusTargetNode or triggers bounce scrolls during D-pad navigation.
  */
 fun Modifier.tvFocusHighlight(
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = RoundedCornerShape(4.dp),
     focusedScale: Float = 1.022f,
     focusColor: Color? = null,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
-    val strokeColor = focusColor ?: com.example.ui.theme.TiviMateFocusAccent
+    val strokeColor = focusColor ?: com.example.ui.theme.TiviMateHighlightBar
     val effectiveScale = focusedScale.coerceAtLeast(1.0f)
     val focusProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(durationMillis = 105, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing),
         label = "tv_focus_progress",
     )
 
@@ -220,7 +222,7 @@ fun Modifier.tvFocusHighlight(
                 val scale = 1f + (effectiveScale - 1f) * focusProgress
                 scaleX = scale
                 scaleY = scale
-                shadowElevation = if (focusProgress > 0.01f) 10.dp.toPx() * focusProgress else 0f
+                shadowElevation = if (focusProgress > 0.01f) 8.dp.toPx() * focusProgress else 0f
                 this.shape = shape
                 clip = false
             }
@@ -231,13 +233,13 @@ fun Modifier.tvFocusHighlight(
                 val outline = shape.createOutline(size, layoutDirection, this)
                 drawOutline(
                     outline = outline,
-                    color = strokeColor.copy(alpha = 0.22f * focusProgress),
+                    color = strokeColor.copy(alpha = 0.20f * focusProgress),
                     style = Stroke(width = 4.dp.toPx()),
                 )
                 drawOutline(
                     outline = outline,
-                    color = strokeColor.copy(alpha = 0.94f * focusProgress),
-                    style = Stroke(width = 1.8.dp.toPx()),
+                    color = strokeColor.copy(alpha = 0.96f * focusProgress),
+                    style = Stroke(width = 2.dp.toPx()),
                 )
             }
         }

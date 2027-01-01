@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +67,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +77,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ChannelItem
 import com.example.data.M3uParser
@@ -86,12 +91,21 @@ import com.example.ui.components.CategoryRowCard
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.LiveChannelGridCard
+import com.example.ui.components.LocalUsingSideRail
 import com.example.ui.components.PosterMediaCard
+import com.example.ui.components.TiviMateLiveClock
 import com.example.ui.components.TopProfileAvatarButton
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.state.CategoryScrollAnchor
 import com.example.ui.state.PlaylistCategoryJump
 import com.example.ui.state.PlaylistScrollState
+import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMatePanelBg
+import com.example.ui.theme.TiviMateRowBg
 
 private const val PAGE_SIZE = 120
 private const val ALL_CATEGORIES_ID = "__ALL__"
@@ -412,86 +426,95 @@ fun PlaylistsScreen(
                 }
         }
 
-        LazyColumn(
-            state = listState,
+        val usingSideRail = LocalUsingSideRail.current
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = maxContentWidth),
-            contentPadding = PaddingValues(
-                start = horizontalPad,
-                end = horizontalPad,
-                top = if (isCompactLandscape) 8.dp else 16.dp,
-                bottom = if (isCompactLandscape) 24.dp else 104.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
+                .background(MaterialTheme.colorScheme.background),
         ) {
-            item(key = "header") {
+            // TiviMate flat Playlists top header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (isCompactLandscape) 12.dp else 18.dp,
+                        vertical = if (isCompactLandscape) 7.dp else 11.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        if (selectedPlaylist != null || onBack != null) {
-                            IconButton(
-                                onClick = {
-                                    when {
-                                        selectedPlaylist != null && selectedCategoryId != null -> selectedCategoryId = null
-                                        selectedPlaylist != null -> selectedPlaylistId = null
-                                        else -> onBack?.invoke()
-                                    }
-                                },
-                                modifier = Modifier.testTag("playlist_back_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.cd_back),
-                                )
-                            }
-                        }
-                        Text(
-                            text = selectedPlaylist?.name ?: stringResource(R.string.playlists_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (selectedPlaylist != null && (selectedPlaylist.isXtream || selectedPlaylist.sourceUrl.isNotBlank())) {
-                            val refreshing = isBusy || selectedPlaylist.id in catalogLoadingIds
-                            if (refreshing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .padding(horizontal = 10.dp)
-                                        .size(20.dp),
-                                    strokeWidth = 2.5.dp,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
-                            } else {
-                                IconButton(
-                                    onClick = { onRefreshPlaylist(selectedPlaylist) },
-                                    modifier = Modifier.testTag("playlist_detail_refresh"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = stringResource(R.string.refresh_playlist),
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                    )
+                    if (selectedPlaylist != null || onBack != null) {
+                        IconButton(
+                            onClick = {
+                                when {
+                                    selectedPlaylist != null && selectedCategoryId != null -> selectedCategoryId = null
+                                    selectedPlaylist != null -> selectedPlaylistId = null
+                                    else -> onBack?.invoke()
                                 }
-                            }
-                        } else if (isBusy || catalogLoadingIds.isNotEmpty()) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .padding(horizontal = 10.dp)
-                                    .size(20.dp),
-                                strokeWidth = 2.5.dp,
-                                color = MaterialTheme.colorScheme.secondary,
+                            },
+                            modifier = Modifier.testTag("playlist_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                tint = Color(0xFFD6E2F0),
                             )
                         }
+                    }
+                    Text(
+                        text = selectedPlaylist?.name ?: stringResource(R.string.playlists_title),
+                        style = (if (isCompactLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge).copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.2).sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (selectedPlaylist != null && (selectedPlaylist.isXtream || selectedPlaylist.sourceUrl.isNotBlank())) {
+                        val refreshing = isBusy || selectedPlaylist.id in catalogLoadingIds
+                        if (refreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp)
+                                    .size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = TiviMateFocusAccent,
+                            )
+                        } else {
+                            IconButton(
+                                onClick = { onRefreshPlaylist(selectedPlaylist) },
+                                modifier = Modifier.testTag("playlist_detail_refresh"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.refresh_playlist),
+                                    tint = TiviMateFocusAccent,
+                                )
+                            }
+                        }
+                    } else if (isBusy || catalogLoadingIds.isNotEmpty()) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp)
+                                .size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = TiviMateFocusAccent,
+                        )
+                    }
+                    if (usingSideRail) {
+                        TiviMateLiveClock()
+                    } else {
                         TopProfileAvatarButton(
                             displayName = userDisplayName,
                             photoUrl = userPhotoUrl,
@@ -500,6 +523,21 @@ fun PlaylistsScreen(
                     }
                 }
             }
+            HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = horizontalPad,
+                    end = horizontalPad,
+                    top = if (isCompactLandscape) 10.dp else 14.dp,
+                    bottom = if (isCompactLandscape) 24.dp else 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 8.dp),
+            ) {
 
             if (selectedPlaylist != null) {
                 val activePl = selectedPlaylist
@@ -565,31 +603,70 @@ fun PlaylistsScreen(
                     }
                 }
 
-                // Section selector tabs: Canlı TV / Filmler / Diziler with REAL provider counts
+                // Section selector tabs: Canlı TV / Filmler / Diziler (TiviMate flat bar)
                 item(key = "section_tabs") {
                     val sections = listOf(
                         Triple(StreamContentType.LIVE, "Canlı", liveCount),
                         Triple(StreamContentType.VOD, "Film", vodCount),
                         Triple(StreamContentType.SERIES, "Dizi", seriesCount),
                     )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        sections.forEachIndexed { idx, (type, label, count) ->
-                            SegmentedButton(
-                                selected = selectedSection == type,
-                                onClick = {
-                                    selectedSectionRaw = type.raw
-                                    selectedCategoryId = null
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = sections.size),
-                                label = {
-                                    Text(
-                                        text = if (count > 0) "$label ($count)" else label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(TiviMatePanelBg)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        sections.forEach { (type, label, count) ->
+                            val selected = selectedSection == type
+                            var tabFocused by remember { mutableStateOf(false) }
+                            val tabBg = when {
+                                tabFocused -> TiviMateHighlightBar
+                                selected -> TiviMateFocusFill
+                                else -> Color.Transparent
+                            }
+                            val tabFg = when {
+                                tabFocused -> TiviMateHighlightContent
+                                selected -> Color.White
+                                else -> Color(0xFF9CB0C5)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .onFocusChanged { state ->
+                                        val next = state.isFocused || state.hasFocus
+                                        if (tabFocused != next) tabFocused = next
+                                    }
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(tabBg)
+                                    .clickable {
+                                        selectedSectionRaw = type.raw
+                                        selectedCategoryId = null
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (count > 0) "$label ($count)" else label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (tabFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = tabFg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (selected && !tabFocused) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .height(2.5.dp)
+                                            .background(TiviMateFocusAccent),
                                     )
-                                },
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -682,7 +759,7 @@ fun PlaylistsScreen(
                             )
                         }
                     } else {
-                        val cols = if (showPosterGrid) posterCols else if (useTwoColumns) 3 else 2
+                        val cols = if (showPosterGrid) posterCols else 1
                         val rows = displayed.chunked(cols)
                         items(rows, key = { row -> PL_GRID_KEY_PREFIX + row.first().id }) { rowItems ->
                             Row(
@@ -795,24 +872,46 @@ fun PlaylistsScreen(
                                 )
                             }
                             item(key = "add_another_row") {
-                                OutlinedButton(
-                                    onClick = onOpenAddSheet,
-                                    shape = RoundedCornerShape(14.dp),
+                                var addFocused by remember { mutableStateOf(false) }
+                                val addBg = if (addFocused) TiviMateHighlightBar else TiviMatePanelBg
+                                val addFg = if (addFocused) TiviMateHighlightContent else TiviMateFocusAccent
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(top = 6.dp)
                                         .height(50.dp)
-                                        .padding(top = 4.dp)
+                                        .onFocusChanged { state ->
+                                            val next = state.isFocused || state.hasFocus
+                                            if (addFocused != next) addFocused = next
+                                        }
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(addBg)
+                                        .clickable(onClick = onOpenAddSheet)
+                                        .padding(horizontal = 16.dp)
                                         .testTag("add_playlist_inline_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.add_playlist))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = addFg,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.add_playlist),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (addFocused) FontWeight.Bold else FontWeight.SemiBold,
+                                        ),
+                                        color = addFg,
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -828,50 +927,50 @@ private fun PlaylistCard(
     onDelete: () -> Unit,
 ) {
     val canRefresh = playlist.isXtream || playlist.sourceUrl.isNotBlank()
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = if (isFocused) TiviMateHighlightBar else TiviMatePanelBg
+    val primaryInk = if (isFocused) TiviMateHighlightContent else Color(0xFFEBF2F9)
+    val secondaryInk = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else Color(0xFF7D92A8)
+    val accentInk = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent
 
-    Surface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
             .clickable(onClick = onClick)
             .testTag("playlist_card_${playlist.id}"),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (playlist.isXtream) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                },
-                modifier = Modifier.size(50.dp),
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (isFocused) Color(0xFF172230) else TiviMateRowBg),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isSyncing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (playlist.isXtream) Icons.Rounded.Dns else Icons.Rounded.PlaylistPlay,
-                            contentDescription = null,
-                            tint = if (playlist.isXtream) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
+                if (isSyncing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = TiviMateFocusAccent,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (playlist.isXtream) Icons.Rounded.Dns else Icons.Rounded.PlaylistPlay,
+                        contentDescription = null,
+                        tint = TiviMateFocusAccent,
+                        modifier = Modifier.size(21.dp),
+                    )
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -882,28 +981,33 @@ private fun PlaylistCard(
                 ) {
                     Text(
                         text = playlist.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                        ),
+                        color = primaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (playlist.isXtream) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)),
-                        ) {
-                            Text(
-                                text = "XTREAM",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
+                        Text(
+                            text = "XTREAM",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (isFocused) TiviMateHighlightContent.copy(alpha = 0.14f)
+                                    else TiviMateFocusAccent.copy(alpha = 0.16f)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 val metaText = buildList {
                     add("$channelCount içerik")
                     if (categoryCount > 0) add("$categoryCount kategori")
@@ -911,8 +1015,8 @@ private fun PlaylistCard(
                 }.joinToString(" • ")
                 Text(
                     text = metaText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = accentInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -920,8 +1024,8 @@ private fun PlaylistCard(
                 if (subtitleUrl.isNotBlank()) {
                     Text(
                         text = subtitleUrl,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -932,7 +1036,7 @@ private fun PlaylistCard(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = stringResource(R.string.refresh_playlist),
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = accentInk,
                     )
                 }
             }
@@ -940,9 +1044,12 @@ private fun PlaylistCard(
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = stringResource(R.string.delete_playlist),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = secondaryInk,
                 )
             }
+        }
+        if (!isFocused) {
+            HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.65f), thickness = 0.75.dp)
         }
     }
 }

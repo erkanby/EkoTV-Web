@@ -1,17 +1,20 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,15 +25,10 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +39,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -56,8 +56,13 @@ import com.example.data.UiState
 import com.example.ui.components.ChannelCard
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.PosterMediaCard
-import com.example.ui.components.TopPlaylistsButton
-import com.example.ui.components.TopProfileAvatarButton
+import com.example.ui.components.TiviMateTopHeaderBar
+import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMatePanelBg
 
 private data class FavoriteGroupSpec(
     val type: StreamContentType,
@@ -162,179 +167,134 @@ fun FavoritesScreen(
     }
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
         val isCompactLandscape = maxWidth >= 520.dp && maxHeight < 500.dp
-        val useTwoColumns = maxWidth >= 700.dp || isCompactLandscape
-        val maxContentWidth = if (useTwoColumns) 1180.dp else 840.dp
-        val horizontalPad = if (isCompactLandscape) 12.dp else if (useTwoColumns) 24.dp else 16.dp
-        val effectiveContentWidth = minOf(maxWidth, maxContentWidth) - (horizontalPad * 2)
-        val targetPosterWidth = if (isCompactLandscape) 112.dp else if (useTwoColumns) 136.dp else 110.dp
-        val posterCols = ((effectiveContentWidth + 10.dp) / (targetPosterWidth + 10.dp))
+        val useTwoColumns = maxWidth >= 920.dp
+        val horizontalPad = if (isCompactLandscape) 14.dp else if (maxWidth >= 700.dp) 22.dp else 16.dp
+        val effectiveContentWidth = maxWidth - (horizontalPad * 2)
+        val targetPosterWidth = if (isCompactLandscape) 114.dp else if (maxWidth >= 700.dp) 142.dp else 112.dp
+        val posterCols = ((effectiveContentWidth + 12.dp) / (targetPosterWidth + 12.dp))
             .toInt()
             .coerceIn(3, 7)
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = maxContentWidth),
-            contentPadding = PaddingValues(
-                start = horizontalPad,
-                end = horizontalPad,
-                top = if (isCompactLandscape) 8.dp else 16.dp,
-                bottom = if (isCompactLandscape) 24.dp else 104.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
-        ) {
-            item(key = "title") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.favorites_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f),
+        Column(modifier = Modifier.fillMaxSize()) {
+            TiviMateTopHeaderBar(
+                title = stringResource(R.string.favorites_title),
+                subtitle = "${baseTabItems.size} içerik",
+                userDisplayName = userDisplayName,
+                userPhotoUrl = userPhotoUrl,
+                onOpenPlaylists = onOpenPlaylists,
+                onOpenProfile = onOpenProfile,
+                compact = isCompactLandscape,
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = horizontalPad,
+                    end = horizontalPad,
+                    top = if (isCompactLandscape) 10.dp else 14.dp,
+                    bottom = if (isCompactLandscape) 24.dp else 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
+            ) {
+                item(key = "segmented") {
+                    val tabs = listOf(
+                        stringResource(R.string.tab_favorites),
+                        stringResource(R.string.tab_history),
                     )
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(TiviMatePanelBg)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        TopPlaylistsButton(onClick = onOpenPlaylists)
-                        TopProfileAvatarButton(
-                            displayName = userDisplayName,
-                            photoUrl = userPhotoUrl,
-                            onClick = onOpenProfile,
-                        )
+                        tabs.forEachIndexed { idx, label ->
+                            TiviMateFavSegmentTab(
+                                label = label,
+                                selected = selectedTab == idx,
+                                onClick = { selectedTab = idx },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
-            }
 
-            item(key = "segmented") {
-                val tabs = listOf(
-                    stringResource(R.string.tab_favorites),
-                    stringResource(R.string.tab_history),
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    tabs.forEachIndexed { idx, label ->
-                        SegmentedButton(
-                            selected = selectedTab == idx,
-                            onClick = { selectedTab = idx },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
+                if (baseTabItems.isNotEmpty()) {
+                    item(key = "group_filter_chips") {
+                        val allLabel = stringResource(R.string.favorites_filter_all)
+                        val liveLabel = stringResource(R.string.nav_live)
+                        val seriesLabel = stringResource(R.string.nav_series)
+                        val moviesLabel = stringResource(R.string.nav_movies)
+
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(label)
+                            item(key = "chip_all") {
+                                TiviMateFavFilterTab(
+                                    label = "$allLabel (${baseTabItems.size})",
+                                    icon = null,
+                                    selected = selectedGroupFilter == null,
+                                    onClick = { selectedGroupRaw = null },
+                                    modifier = Modifier.testTag("fav_filter_all"),
+                                )
+                            }
+                            item(key = "chip_live") {
+                                TiviMateFavFilterTab(
+                                    label = "$liveLabel (${liveItems.size})",
+                                    icon = Icons.Rounded.LiveTv,
+                                    selected = selectedGroupFilter == StreamContentType.LIVE,
+                                    onClick = {
+                                        selectedGroupRaw = if (selectedGroupFilter == StreamContentType.LIVE) {
+                                            null
+                                        } else {
+                                            StreamContentType.LIVE.raw
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("fav_filter_live"),
+                                )
+                            }
+                            item(key = "chip_series") {
+                                TiviMateFavFilterTab(
+                                    label = "$seriesLabel (${seriesItems.size})",
+                                    icon = Icons.Rounded.Tv,
+                                    selected = selectedGroupFilter == StreamContentType.SERIES,
+                                    onClick = {
+                                        selectedGroupRaw = if (selectedGroupFilter == StreamContentType.SERIES) {
+                                            null
+                                        } else {
+                                            StreamContentType.SERIES.raw
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("fav_filter_series"),
+                                )
+                            }
+                            item(key = "chip_movies") {
+                                TiviMateFavFilterTab(
+                                    label = "$moviesLabel (${movieItems.size})",
+                                    icon = Icons.Rounded.Movie,
+                                    selected = selectedGroupFilter == StreamContentType.VOD,
+                                    onClick = {
+                                        selectedGroupRaw = if (selectedGroupFilter == StreamContentType.VOD) {
+                                            null
+                                        } else {
+                                            StreamContentType.VOD.raw
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("fav_filter_movies"),
+                                )
+                            }
                         }
                     }
                 }
-            }
-
-            if (baseTabItems.isNotEmpty()) {
-                item(key = "group_filter_chips") {
-                    val allLabel = stringResource(R.string.favorites_filter_all)
-                    val liveLabel = stringResource(R.string.nav_live)
-                    val seriesLabel = stringResource(R.string.nav_series)
-                    val moviesLabel = stringResource(R.string.nav_movies)
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item(key = "chip_all") {
-                            FilterChip(
-                                selected = selectedGroupFilter == null,
-                                onClick = { selectedGroupRaw = null },
-                                label = { Text("$allLabel (${baseTabItems.size})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                                modifier = Modifier.testTag("fav_filter_all"),
-                            )
-                        }
-                        item(key = "chip_live") {
-                            FilterChip(
-                                selected = selectedGroupFilter == StreamContentType.LIVE,
-                                onClick = {
-                                    selectedGroupRaw = if (selectedGroupFilter == StreamContentType.LIVE) {
-                                        null
-                                    } else {
-                                        StreamContentType.LIVE.raw
-                                    }
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LiveTv,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                label = { Text("$liveLabel (${liveItems.size})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                                modifier = Modifier.testTag("fav_filter_live"),
-                            )
-                        }
-                        item(key = "chip_series") {
-                            FilterChip(
-                                selected = selectedGroupFilter == StreamContentType.SERIES,
-                                onClick = {
-                                    selectedGroupRaw = if (selectedGroupFilter == StreamContentType.SERIES) {
-                                        null
-                                    } else {
-                                        StreamContentType.SERIES.raw
-                                    }
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tv,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                label = { Text("$seriesLabel (${seriesItems.size})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                                modifier = Modifier.testTag("fav_filter_series"),
-                            )
-                        }
-                        item(key = "chip_movies") {
-                            FilterChip(
-                                selected = selectedGroupFilter == StreamContentType.VOD,
-                                onClick = {
-                                    selectedGroupRaw = if (selectedGroupFilter == StreamContentType.VOD) {
-                                        null
-                                    } else {
-                                        StreamContentType.VOD.raw
-                                    }
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Movie,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                label = { Text("$moviesLabel (${movieItems.size})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                ),
-                                modifier = Modifier.testTag("fav_filter_movies"),
-                            )
-                        }
-                    }
-                }
-            }
 
             if (baseTabItems.isEmpty()) {
                 item(key = "empty") {
@@ -401,6 +361,7 @@ fun FavoritesScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -522,6 +483,111 @@ private fun LazyListScope.favoriteChannelCardItems(
 }
 
 @Composable
+private fun TiviMateFavSegmentTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> TiviMateHighlightBar
+        selected -> TiviMateFocusFill
+        else -> Color.Transparent
+    }
+    val fgColor = when {
+        isFocused -> TiviMateHighlightContent
+        selected -> Color.White
+        else -> Color(0xFF9CB0C5)
+    }
+
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = fgColor,
+            maxLines = 1,
+        )
+        if (selected && !isFocused) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(TiviMateFocusAccent),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TiviMateFavFilterTab(
+    label: String,
+    icon: ImageVector?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> TiviMateHighlightBar
+        selected -> TiviMateFocusFill
+        else -> TiviMatePanelBg
+    }
+    val fgColor = when {
+        isFocused -> TiviMateHighlightContent
+        selected -> Color.White
+        else -> Color(0xFFB5C7DC)
+    }
+
+    Row(
+        modifier = modifier
+            .heightIn(min = 42.dp)
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isFocused) TiviMateHighlightContent else if (selected) TiviMateFocusAccent else Color(0xFF7D92A8),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+            ),
+            color = fgColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun FavoritesGroupHeader(
     type: StreamContentType,
     icon: ImageVector,
@@ -529,67 +595,40 @@ private fun FavoritesGroupHeader(
     count: Int,
     modifier: Modifier = Modifier,
 ) {
-    val badgeBg: Color
-    val badgeTint: Color
-    when (type) {
-        StreamContentType.LIVE -> {
-            badgeBg = MaterialTheme.colorScheme.primaryContainer
-            badgeTint = MaterialTheme.colorScheme.onPrimaryContainer
-        }
-        StreamContentType.SERIES -> {
-            badgeBg = MaterialTheme.colorScheme.secondaryContainer
-            badgeTint = MaterialTheme.colorScheme.onSecondaryContainer
-        }
-        StreamContentType.VOD -> {
-            badgeBg = MaterialTheme.colorScheme.tertiaryContainer
-            badgeTint = MaterialTheme.colorScheme.onTertiaryContainer
-        }
-    }
-
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Surface(
-                modifier = Modifier.size(32.dp),
-                shape = RoundedCornerShape(10.dp),
-                color = badgeBg,
-                border = BorderStroke(1.dp, badgeTint.copy(alpha = 0.25f)),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = badgeTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = TiviMateFocusAccent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Text(
                 text = "$count içerik",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = Color(0xFF7D92A8),
             )
         }
+        HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.65f), thickness = 0.75.dp)
     }
 }

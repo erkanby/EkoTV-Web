@@ -81,8 +81,11 @@ import com.example.ui.components.FormatUtils
 import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.LivePulseRed
+import com.example.ui.theme.TiviMateDivider
 import com.example.ui.theme.TiviMateFocusAccent
 import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
 import com.example.ui.theme.TiviMatePanelBg
 import kotlinx.coroutines.delay
 
@@ -591,26 +594,26 @@ private fun EpgProgramRowCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val containerColor = when {
-        isFocused -> TiviMateFocusFill
-        isPlayingCatchUp -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        isWatchingLive -> LivePulseRed.copy(alpha = 0.14f)
-        isCurrentLive -> MaterialTheme.colorScheme.surfaceContainerHigh
-        canPlayCatchUp -> MaterialTheme.colorScheme.surfaceContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f)
+        isFocused -> TiviMateHighlightBar
+        isPlayingCatchUp -> TiviMateFocusFill
+        isWatchingLive -> TiviMateFocusFill.copy(alpha = 0.80f)
+        isCurrentLive -> Color(0xFF172332)
+        else -> Color.Transparent
     }
-    val borderColor = when {
-        isFocused -> TiviMateFocusAccent
-        isPlayingCatchUp -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-        isWatchingLive -> LivePulseRed.copy(alpha = 0.55f)
-        canPlayCatchUp -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val primaryInk = when {
+        isFocused -> TiviMateHighlightContent
+        !clickable && !isCurrentLive -> Color(0xFF8FA3BA)
+        else -> Color(0xFFEAF1F8)
+    }
+    val secondaryInk = when {
+        isFocused -> TiviMateHighlightContent.copy(alpha = 0.72f)
+        else -> Color(0xFF7B90A8)
     }
 
-    val shape = RoundedCornerShape(8.dp)
-    Surface(
+    val shape = RoundedCornerShape(4.dp)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
             .focusRequester(rowFocusRequester)
             .onFocusChanged { state ->
                 val focusedNow = state.isFocused || state.hasFocus
@@ -637,6 +640,7 @@ private fun EpgProgramRowCard(
                 }
             }
             .clip(shape)
+            .background(containerColor)
             .then(
                 if (clickable) {
                     Modifier.clickable(onClick = onClick)
@@ -645,15 +649,13 @@ private fun EpgProgramRowCard(
                 }
             )
             .testTag("epg_item_${program.id}"),
-        shape = shape,
-        color = containerColor,
-        border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -662,7 +664,7 @@ private fun EpgProgramRowCard(
             ) {
                 // Time range column
                 Column(
-                    modifier = Modifier.width(50.dp),
+                    modifier = Modifier.width(48.dp),
                     horizontalAlignment = Alignment.Start,
                 ) {
                     Text(
@@ -672,10 +674,10 @@ private fun EpgProgramRowCard(
                             fontFeatureSettings = "tnum",
                         ),
                         color = when {
-                            isPlayingCatchUp -> MaterialTheme.colorScheme.primary
-                            isCurrentLive -> LivePulseRed
-                            canPlayCatchUp -> MaterialTheme.colorScheme.onSurface
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            isFocused -> TiviMateHighlightContent
+                            isPlayingCatchUp -> TiviMateFocusAccent
+                            isCurrentLive -> Color(0xFF63B8FF)
+                            else -> primaryInk
                         },
                         maxLines = 1,
                     )
@@ -685,7 +687,7 @@ private fun EpgProgramRowCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFeatureSettings = "tnum",
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            color = secondaryInk,
                             maxLines = 1,
                         )
                     }
@@ -696,13 +698,9 @@ private fun EpgProgramRowCard(
                     Text(
                         text = program.title,
                         style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = if (isCurrentLive || isPlayingCatchUp) FontWeight.Bold else FontWeight.SemiBold,
+                            fontWeight = if (isFocused || isCurrentLive || isPlayingCatchUp) FontWeight.Bold else FontWeight.Medium,
                         ),
-                        color = if (!clickable && !isCurrentLive) {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
+                        color = primaryInk,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -711,92 +709,87 @@ private fun EpgProgramRowCard(
                         Text(
                             text = program.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                            color = secondaryInk,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
 
-                // Right Status / Catch-Up Pill
+                // Right Status / Catch-Up Pill (TiviMate crisp flat tag)
                 when {
                     isPlayingCatchUp -> {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primary,
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent)
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.epg_playing_catchup),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    maxLines = 1,
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.epg_playing_catchup),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                            )
                         }
                     }
 
                     isCurrentLive -> {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = LivePulseRed.copy(alpha = if (isWatchingLive) 0.22f else 0.90f),
-                            border = BorderStroke(1.dp, LivePulseRed.copy(alpha = 0.65f)),
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (isWatchingLive && !isFocused) LivePulseRed.copy(alpha = 0.22f) else LivePulseRed)
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isWatchingLive) LivePulseRed else Color.White)
-                                )
-                                Text(
-                                    text = if (isWatchingLive) stringResource(R.string.live_badge) else stringResource(R.string.catchup_return_live),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isWatchingLive) LivePulseRed else Color.White,
-                                    maxLines = 1,
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isWatchingLive && !isFocused) LivePulseRed else Color.White)
+                            )
+                            Text(
+                                text = if (isWatchingLive) stringResource(R.string.live_badge) else stringResource(R.string.catchup_return_live),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isWatchingLive && !isFocused) LivePulseRed else Color.White,
+                                maxLines = 1,
+                            )
                         }
                     }
 
                     canPlayCatchUp -> {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.48f)),
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (isFocused) TiviMateHighlightContent.copy(alpha = 0.14f)
+                                    else TiviMateFocusAccent.copy(alpha = 0.16f)
+                                )
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.catchup_watch_action),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 1,
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.catchup_watch_action),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                                maxLines = 1,
+                            )
                         }
                     }
 
@@ -804,7 +797,7 @@ private fun EpgProgramRowCard(
                         Text(
                             text = stringResource(R.string.epg_upcoming),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            color = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else Color(0xFF7D92A8),
                             maxLines = 1,
                         )
                     }
@@ -813,7 +806,7 @@ private fun EpgProgramRowCard(
                         Text(
                             text = stringResource(R.string.epg_past_no_archive),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            color = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.58f) else Color(0xFF5E7186),
                             maxLines = 1,
                         )
                     }
@@ -825,13 +818,16 @@ private fun EpgProgramRowCard(
                     progress = { program.progressFraction(nowMs) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.5.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = LivePulseRed,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    strokeCap = StrokeCap.Round,
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                    trackColor = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.14f),
+                    strokeCap = StrokeCap.Butt,
                 )
             }
+        }
+        if (!isFocused) {
+            HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.6f), thickness = 0.75.dp)
         }
     }
 }

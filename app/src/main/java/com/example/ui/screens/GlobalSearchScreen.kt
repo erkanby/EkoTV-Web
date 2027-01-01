@@ -5,7 +5,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,12 +35,12 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,18 +56,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -84,9 +82,15 @@ import com.example.data.XtreamCatalog
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.LiveChannelGridCard
 import com.example.ui.components.PosterMediaCard
-import com.example.ui.components.TopPlaylistsButton
-import com.example.ui.components.TopProfileAvatarButton
+import com.example.ui.components.TiviMateTopHeaderBar
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMatePanelBg
+import com.example.ui.theme.TiviMateRowBg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -263,317 +267,267 @@ fun GlobalSearchScreen(
     val hasAnyVisibleResult = showLiveSection || showSeriesSection || showMoviesSection
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
         val isCompactLandscape = maxWidth >= 520.dp && maxHeight < 500.dp
         val useWide = maxWidth >= 700.dp || isCompactLandscape
-        val maxContentWidth = if (useWide) 1240.dp else 840.dp
-        val horizontalPad = if (isCompactLandscape) 12.dp else if (useWide) 24.dp else 16.dp
-        val effectiveContentWidth = minOf(maxWidth, maxContentWidth) - (horizontalPad * 2)
-        val targetPosterWidth = if (isCompactLandscape) 112.dp else if (useWide) 136.dp else 110.dp
-        val posterCols = ((effectiveContentWidth + 10.dp) / (targetPosterWidth + 10.dp))
+        val horizontalPad = if (isCompactLandscape) 14.dp else if (useWide) 22.dp else 16.dp
+        val effectiveContentWidth = maxWidth - (horizontalPad * 2)
+        val targetPosterWidth = if (isCompactLandscape) 114.dp else if (useWide) 142.dp else 112.dp
+        val posterCols = ((effectiveContentWidth + 12.dp) / (targetPosterWidth + 12.dp))
             .toInt()
             .coerceIn(3, 7)
-        val liveCols = if (maxWidth >= 1040.dp) 3 else if (useWide) 3 else 2
+        val liveCols = if (maxWidth >= 960.dp) 2 else 1
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = maxContentWidth),
-            contentPadding = PaddingValues(
-                start = horizontalPad,
-                end = horizontalPad,
-                top = if (isCompactLandscape) 8.dp else 14.dp,
-                bottom = if (isCompactLandscape) 24.dp else 104.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 14.dp),
-        ) {
-            item(key = "header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp),
-                            color = Color(0xFF0B1014),
-                            shadowElevation = 5.dp,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
-                                contentDescription = stringResource(R.string.cd_app_logo),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(if (isCompactLandscape) 30.dp else 38.dp)
-                                    .clip(RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp)),
-                            )
-                        }
-                        Spacer(Modifier.width(if (isCompactLandscape) 8.dp else 10.dp))
-                        Text(
-                            text = stringResource(R.string.global_search_title),
-                            style = if (isCompactLandscape) {
-                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            } else {
-                                MaterialTheme.typography.headlineMedium
+        Column(modifier = Modifier.fillMaxSize()) {
+            TiviMateTopHeaderBar(
+                title = stringResource(R.string.global_search_title),
+                subtitle = if (query.trim().isNotEmpty() && !isSearching) "${results.totalMatches} sonuç" else null,
+                userDisplayName = userDisplayName,
+                userPhotoUrl = userPhotoUrl,
+                onOpenPlaylists = onOpenPlaylists,
+                onOpenProfile = onOpenProfile,
+                compact = isCompactLandscape,
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = horizontalPad,
+                    end = horizontalPad,
+                    top = if (isCompactLandscape) 10.dp else 14.dp,
+                    bottom = if (isCompactLandscape) 24.dp else 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 14.dp),
+            ) {
+                item(key = "search_input") {
+                    if (isEditingQuery && !isOverlayOpen) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { if (!isOverlayOpen) query = it },
+                            enabled = !isOverlayOpen,
+                            readOnly = isOverlayOpen,
+                            placeholder = { Text(stringResource(R.string.global_search_hint), color = Color(0xFF7D92A8)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = TiviMateFocusAccent,
+                                )
                             },
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TopPlaylistsButton(onClick = onOpenPlaylists)
-                        TopProfileAvatarButton(
-                            displayName = userDisplayName,
-                            photoUrl = userPhotoUrl,
-                            onClick = onOpenProfile,
-                        )
-                    }
-                }
-            }
-
-            item(key = "search_input") {
-                if (isEditingQuery && !isOverlayOpen) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { if (!isOverlayOpen) query = it },
-                        enabled = !isOverlayOpen,
-                        readOnly = isOverlayOpen,
-                        placeholder = { Text(stringResource(R.string.global_search_hint)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        trailingIcon = {
-                            when {
-                                isSearching -> {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier
-                                            .padding(end = 12.dp)
-                                            .size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
+                            trailingIcon = {
+                                when {
+                                    isSearching -> {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .padding(end = 12.dp)
+                                                .size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = TiviMateFocusAccent,
+                                        )
+                                    }
+                                    query.isNotEmpty() -> {
+                                        IconButton(
+                                            onClick = { query = "" },
+                                            enabled = !isOverlayOpen,
+                                            modifier = Modifier
+                                                .focusProperties { canFocus = !isOverlayOpen }
+                                                .testTag("global_search_clear_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Clear,
+                                                contentDescription = stringResource(R.string.global_search_clear),
+                                                tint = Color(0xFFB5C7DC),
+                                            )
+                                        }
+                                    }
                                 }
-                                query.isNotEmpty() -> {
-                                    IconButton(
-                                        onClick = { query = "" },
-                                        enabled = !isOverlayOpen,
-                                        modifier = Modifier
-                                            .focusProperties { canFocus = !isOverlayOpen }
-                                            .testTag("global_search_clear_button"),
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(4.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = TiviMatePanelBg,
+                                unfocusedContainerColor = TiviMatePanelBg,
+                                focusedBorderColor = TiviMateHighlightBar,
+                                unfocusedBorderColor = TiviMateDivider,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = TiviMateFocusAccent,
+                            ),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    isEditingQuery = false
+                                    hideImeOnly()
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchInputFocusRequester)
+                                .focusProperties { canFocus = !isOverlayOpen }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown &&
+                                        event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Clear,
-                                            contentDescription = stringResource(R.string.global_search_clear),
+                                        isEditingQuery = false
+                                        hideImeOnly()
+                                        false
+                                    } else {
+                                        false
+                                    }
+                                }
+                                .testTag("global_search_input"),
+                        )
+                    } else {
+                        var triggerFocused by remember { mutableStateOf(false) }
+                        val triggerShape = RoundedCornerShape(4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .focusRequester(searchTriggerFocusRequester)
+                                    .focusProperties { canFocus = !isOverlayOpen }
+                                    .onFocusChanged { state ->
+                                        val next = state.isFocused || state.hasFocus
+                                        if (triggerFocused != next) triggerFocused = next
+                                    }
+                                    .clip(triggerShape)
+                                    .clickable(enabled = !isOverlayOpen) {
+                                        isEditingQuery = true
+                                    }
+                                    .testTag("global_search_input"),
+                                shape = triggerShape,
+                                color = if (triggerFocused) TiviMateHighlightBar else TiviMatePanelBg,
+                                border = BorderStroke(
+                                    width = if (triggerFocused) 1.5.dp else 1.dp,
+                                    color = if (triggerFocused) TiviMateHighlightBar else TiviMateDivider,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = if (triggerFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = query.ifBlank { stringResource(R.string.global_search_hint) },
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontWeight = if (triggerFocused) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = when {
+                                            triggerFocused -> TiviMateHighlightContent
+                                            query.isBlank() -> Color(0xFF7D92A8)
+                                            else -> Color.White
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (isSearching) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = if (triggerFocused) TiviMateHighlightContent else TiviMateFocusAccent,
                                         )
                                     }
                                 }
                             }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                isEditingQuery = false
-                                hideImeOnly()
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(searchInputFocusRequester)
-                            .focusProperties { canFocus = !isOverlayOpen }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyDown &&
-                                    event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                            if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    enabled = !isOverlayOpen,
+                                    modifier = Modifier
+                                        .focusProperties { canFocus = !isOverlayOpen }
+                                        .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
+                                        .testTag("global_search_clear_button"),
                                 ) {
-                                    isEditingQuery = false
-                                    hideImeOnly()
-                                    false
-                                } else {
-                                    false
-                                }
-                            }
-                            .tvFocusHighlight(shape = RoundedCornerShape(18.dp))
-                            .testTag("global_search_input"),
-                    )
-                } else {
-                    val triggerShape = RoundedCornerShape(18.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 56.dp)
-                                .focusRequester(searchTriggerFocusRequester)
-                                .focusProperties { canFocus = !isOverlayOpen }
-                                .tvFocusHighlight(shape = triggerShape)
-                                .clip(triggerShape)
-                                .clickable(enabled = !isOverlayOpen) {
-                                    isEditingQuery = true
-                                }
-                                .testTag("global_search_input"),
-                            shape = triggerShape,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    text = query.ifBlank { stringResource(R.string.global_search_hint) },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (query.isBlank()) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (isSearching) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary,
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = stringResource(R.string.global_search_clear),
+                                        tint = Color(0xFFB5C7DC),
                                     )
                                 }
                             }
                         }
-                        if (query.isNotEmpty()) {
-                            IconButton(
-                                onClick = { query = "" },
-                                enabled = !isOverlayOpen,
-                                modifier = Modifier
-                                    .focusProperties { canFocus = !isOverlayOpen }
-                                    .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
-                                    .testTag("global_search_clear_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Clear,
-                                    contentDescription = stringResource(R.string.global_search_clear),
+                    }
+                }
+
+                if (query.trim().isNotEmpty()) {
+                    item(key = "filter_chips") {
+                        val allLabel = stringResource(R.string.favorites_filter_all)
+                        val liveLabel = stringResource(R.string.nav_live)
+                        val seriesLabel = stringResource(R.string.nav_series)
+                        val moviesLabel = stringResource(R.string.nav_movies)
+
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            item(key = "chip_all") {
+                                TiviMateSearchTab(
+                                    label = "$allLabel (${results.totalMatches})",
+                                    icon = null,
+                                    selected = selectedFilter == null,
+                                    canFocus = !isOverlayOpen,
+                                    onClick = { selectedTypeRaw = null },
+                                    modifier = Modifier.testTag("search_filter_all"),
+                                )
+                            }
+                            item(key = "chip_live") {
+                                TiviMateSearchTab(
+                                    label = "$liveLabel (${results.totalLiveMatches})",
+                                    icon = Icons.Rounded.LiveTv,
+                                    selected = selectedFilter == StreamContentType.LIVE,
+                                    canFocus = !isOverlayOpen,
+                                    onClick = {
+                                        selectedTypeRaw = if (selectedFilter == StreamContentType.LIVE) null else StreamContentType.LIVE.raw
+                                    },
+                                    modifier = Modifier.testTag("search_filter_live"),
+                                )
+                            }
+                            item(key = "chip_series") {
+                                TiviMateSearchTab(
+                                    label = "$seriesLabel (${results.totalSeriesMatches})",
+                                    icon = Icons.Rounded.Tv,
+                                    selected = selectedFilter == StreamContentType.SERIES,
+                                    canFocus = !isOverlayOpen,
+                                    onClick = {
+                                        selectedTypeRaw = if (selectedFilter == StreamContentType.SERIES) null else StreamContentType.SERIES.raw
+                                    },
+                                    modifier = Modifier.testTag("search_filter_series"),
+                                )
+                            }
+                            item(key = "chip_movies") {
+                                TiviMateSearchTab(
+                                    label = "$moviesLabel (${results.totalMovieMatches})",
+                                    icon = Icons.Rounded.Movie,
+                                    selected = selectedFilter == StreamContentType.VOD,
+                                    canFocus = !isOverlayOpen,
+                                    onClick = {
+                                        selectedTypeRaw = if (selectedFilter == StreamContentType.VOD) null else StreamContentType.VOD.raw
+                                    },
+                                    modifier = Modifier.testTag("search_filter_movies"),
                                 )
                             }
                         }
                     }
                 }
-            }
-
-            if (query.trim().isNotEmpty()) {
-                item(key = "filter_chips") {
-                    val allLabel = stringResource(R.string.favorites_filter_all)
-                    val liveLabel = stringResource(R.string.nav_live)
-                    val seriesLabel = stringResource(R.string.nav_series)
-                    val moviesLabel = stringResource(R.string.nav_movies)
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item(key = "chip_all") {
-                            FilterChip(
-                                selected = selectedFilter == null,
-                                onClick = { selectedTypeRaw = null },
-                                label = { Text("$allLabel (${results.totalMatches})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                                modifier = Modifier
-                                    .focusProperties { canFocus = !isOverlayOpen }
-                                    .testTag("search_filter_all"),
-                            )
-                        }
-                        item(key = "chip_live") {
-                            FilterChip(
-                                selected = selectedFilter == StreamContentType.LIVE,
-                                onClick = {
-                                    selectedTypeRaw = if (selectedFilter == StreamContentType.LIVE) null else StreamContentType.LIVE.raw
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.LiveTv, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text("$liveLabel (${results.totalLiveMatches})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                                modifier = Modifier
-                                    .focusProperties { canFocus = !isOverlayOpen }
-                                    .testTag("search_filter_live"),
-                            )
-                        }
-                        item(key = "chip_series") {
-                            FilterChip(
-                                selected = selectedFilter == StreamContentType.SERIES,
-                                onClick = {
-                                    selectedTypeRaw = if (selectedFilter == StreamContentType.SERIES) null else StreamContentType.SERIES.raw
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Tv, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text("$seriesLabel (${results.totalSeriesMatches})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                                modifier = Modifier
-                                    .focusProperties { canFocus = !isOverlayOpen }
-                                    .testTag("search_filter_series"),
-                            )
-                        }
-                        item(key = "chip_movies") {
-                            FilterChip(
-                                selected = selectedFilter == StreamContentType.VOD,
-                                onClick = {
-                                    selectedTypeRaw = if (selectedFilter == StreamContentType.VOD) null else StreamContentType.VOD.raw
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text("$moviesLabel (${results.totalMovieMatches})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                ),
-                                modifier = Modifier
-                                    .focusProperties { canFocus = !isOverlayOpen }
-                                    .testTag("search_filter_movies"),
-                            )
-                        }
-                    }
-                }
-            }
 
             if (query.trim().isEmpty()) {
                 item(key = "idle_overview") {
@@ -657,6 +611,7 @@ fun GlobalSearchScreen(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -817,84 +772,123 @@ private fun searchAcrossCatalogs(
 }
 
 @Composable
+private fun TiviMateSearchTab(
+    label: String,
+    icon: ImageVector?,
+    selected: Boolean,
+    canFocus: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> TiviMateHighlightBar
+        selected -> TiviMateFocusFill
+        else -> TiviMatePanelBg
+    }
+    val fgColor = when {
+        isFocused -> TiviMateHighlightContent
+        selected -> Color.White
+        else -> Color(0xFFB5C7DC)
+    }
+
+    Row(
+        modifier = modifier
+            .heightIn(min = 42.dp)
+            .focusProperties { this.canFocus = canFocus }
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isFocused) TiviMateHighlightContent else if (selected) TiviMateFocusAccent else Color(0xFF7D92A8),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+            ),
+            color = fgColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun GlobalSearchIdlePanel(
     liveCount: Int,
     seriesCount: Int,
     movieCount: Int,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(TiviMatePanelBg)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.size(44.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.global_search_empty_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.global_search_empty_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = TiviMateFocusAccent,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.global_search_empty_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                )
+                Text(
+                    text = stringResource(R.string.global_search_empty_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8CA0B6),
+                )
             }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SearchScopePill(
-                    icon = Icons.Rounded.LiveTv,
-                    label = stringResource(R.string.nav_live),
-                    count = liveCount,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f),
-                )
-                SearchScopePill(
-                    icon = Icons.Rounded.Tv,
-                    label = stringResource(R.string.nav_series),
-                    count = seriesCount,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.weight(1f),
-                )
-                SearchScopePill(
-                    icon = Icons.Rounded.Movie,
-                    label = stringResource(R.string.nav_movies),
-                    count = movieCount,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+        HorizontalDivider(color = TiviMateDivider, thickness = 0.75.dp)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SearchScopePill(
+                icon = Icons.Rounded.LiveTv,
+                label = stringResource(R.string.nav_live),
+                count = liveCount,
+                modifier = Modifier.weight(1f),
+            )
+            SearchScopePill(
+                icon = Icons.Rounded.Tv,
+                label = stringResource(R.string.nav_series),
+                count = seriesCount,
+                modifier = Modifier.weight(1f),
+            )
+            SearchScopePill(
+                icon = Icons.Rounded.Movie,
+                label = stringResource(R.string.nav_movies),
+                count = movieCount,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -904,39 +898,37 @@ private fun SearchScopePill(
     icon: ImageVector,
     label: String,
     count: Int,
-    containerColor: Color,
-    contentColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = containerColor,
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(TiviMateRowBg)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = contentColor,
-                maxLines = 1,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = TiviMateFocusAccent,
+            modifier = Modifier.size(17.dp),
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = Color.White,
+            maxLines = 1,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF8CA0B6),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -949,69 +941,42 @@ private fun SearchSectionHeader(
     totalCount: Int,
     modifier: Modifier = Modifier,
 ) {
-    val badgeBg: Color
-    val badgeTint: Color
-    when (type) {
-        StreamContentType.LIVE -> {
-            badgeBg = MaterialTheme.colorScheme.primaryContainer
-            badgeTint = MaterialTheme.colorScheme.onPrimaryContainer
-        }
-        StreamContentType.SERIES -> {
-            badgeBg = MaterialTheme.colorScheme.secondaryContainer
-            badgeTint = MaterialTheme.colorScheme.onSecondaryContainer
-        }
-        StreamContentType.VOD -> {
-            badgeBg = MaterialTheme.colorScheme.tertiaryContainer
-            badgeTint = MaterialTheme.colorScheme.onTertiaryContainer
-        }
-    }
-
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Surface(
-                modifier = Modifier.size(30.dp),
-                shape = RoundedCornerShape(10.dp),
-                color = badgeBg,
-                border = BorderStroke(1.dp, badgeTint.copy(alpha = 0.25f)),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = badgeTint,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = TiviMateFocusAccent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        val countLabel = if (totalCount > shownCount) "$shownCount / $totalCount" else "$totalCount sonuç"
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
+            val countLabel = if (totalCount > shownCount) "$shownCount / $totalCount" else "$totalCount sonuç"
             Text(
                 text = countLabel,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = Color(0xFF7D92A8),
             )
         }
+        HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.65f), thickness = 0.75.dp)
     }
 }
 

@@ -93,8 +93,12 @@ import com.example.data.ChannelItem
 import com.example.data.StreamContentType
 import com.example.ui.components.SteadyListBringIntoViewSpec
 import com.example.ui.state.PlayerLiveCategory
+import com.example.ui.theme.TiviMateDivider
 import com.example.ui.theme.TiviMateFocusAccent
 import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMateRowBg
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -240,18 +244,17 @@ internal fun PlayerCategoryChannelDrawerOverlay(
                 .fillMaxHeight()
                 .width(animatedDrawerWidth),
         ) {
-            val drawerBgTop = Color(0xF20D141E)
-            val drawerBgBottom = Color(0xEE111B27)
-            val drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+            val drawerBgTop = Color(0xF00B1119)
+            val drawerBgBottom = Color(0xF5111924)
+            val drawerShape = RoundedCornerShape(0.dp)
 
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(vertical = if (isLandscape) 8.dp else 0.dp)
                     .testTag("player_channel_drawer"),
                 color = drawerBgTop,
-                border = BorderStroke(1.dp, Color(0xFF2B3D54)),
+                border = BorderStroke(1.dp, TiviMateDivider),
                 shape = drawerShape,
             ) {
                 Row(
@@ -686,32 +689,28 @@ private fun PlayerDrawerCategoryRow(
     onVerticalNavKey: () -> Unit,
     onEnterChannels: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(4.dp)
     var isFocused by remember { mutableStateOf(false) }
-    val primary = MaterialTheme.colorScheme.primary
-    val barHeight by animateDpAsState(
-        targetValue = when {
-            isFocused -> 18.dp
-            isActive -> 12.dp
-            else -> 0.dp
-        },
-        animationSpec = tween(110, easing = FastOutSlowInEasing),
-        label = "drawer_cat_bar",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> TiviMateFocusFill
-            isActive -> primary.copy(alpha = 0.15f)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(110),
-        label = "drawer_cat_bg",
-    )
+    val bgColor = when {
+        isFocused -> TiviMateHighlightBar
+        isActive -> TiviMateFocusFill
+        else -> Color.Transparent
+    }
+    val textColor = when {
+        isFocused -> TiviMateHighlightContent
+        isActive -> Color.White
+        else -> Color(0xFFB7C7D8)
+    }
+    val countColor = when {
+        isFocused -> TiviMateHighlightContent.copy(alpha = 0.72f)
+        isActive -> Color(0xFF7EC4FF)
+        else -> Color(0xFF6B8098)
+    }
 
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .onFocusChanged { state ->
                 val focusedNow = state.isFocused || state.hasFocus
                 if (isFocused != focusedNow) {
@@ -722,6 +721,7 @@ private fun PlayerDrawerCategoryRow(
                 }
             }
             .clip(shape)
+            .background(bgColor)
             .focusRequester(rowFocusRequester)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -740,64 +740,38 @@ private fun PlayerDrawerCategoryRow(
                 }
             }
             .clickable(onClick = onEnterChannels)
+            .padding(end = 10.dp, top = 8.dp, bottom = 8.dp)
             .testTag("drawer_category_${category.id}"),
-        shape = shape,
-        color = bgColor,
-        border = BorderStroke(
-            width = if (isFocused) 1.5.dp else 1.dp,
-            color = when {
-                isFocused -> TiviMateFocusAccent
-                isActive -> primary.copy(alpha = 0.42f)
-                else -> Color.White.copy(alpha = 0.04f)
-            },
-        ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(barHeight)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isFocused) Color(0xFFF3F6FC) else primary),
-            )
-            Text(
-                text = category.name,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (isActive || isFocused) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (isActive || isFocused) Color.White else Color.White.copy(alpha = 0.80f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = category.count.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontFeatureSettings = "tnum",
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = when {
-                    isFocused -> Color.White
-                    isActive -> primary
-                    else -> Color.White.copy(alpha = 0.52f)
-                },
-            )
-            if (isFocused || isActive) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = if (isFocused) Color.White else primary.copy(alpha = 0.78f),
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
+                .width(3.dp)
+                .height(if (isActive && !isFocused) 18.dp else 0.dp)
+                .background(TiviMateFocusAccent),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = category.name,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 13.sp,
+                fontWeight = if (isActive || isFocused) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = category.count.toString(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                fontFeatureSettings = "tnum",
+                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = countColor,
+        )
     }
 }
 
@@ -809,144 +783,136 @@ private fun PlayerDrawerChannelRow(
     rowFocusRequester: FocusRequester,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(4.dp)
     var isFocused by remember { mutableStateOf(false) }
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val barHeight by animateDpAsState(
-        targetValue = when {
-            isFocused -> 20.dp
-            isCurrent -> 14.dp
-            else -> 0.dp
-        },
-        animationSpec = tween(110, easing = FastOutSlowInEasing),
-        label = "drawer_ch_bar",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> TiviMateFocusFill
-            isCurrent -> primary.copy(alpha = 0.16f)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(110),
-        label = "drawer_ch_bg",
-    )
+    val bgColor = when {
+        isFocused -> TiviMateHighlightBar
+        isCurrent -> TiviMateFocusFill
+        else -> Color.Transparent
+    }
+    val titleColor = when {
+        isFocused -> TiviMateHighlightContent
+        isCurrent -> Color.White
+        else -> Color(0xFFE2ECF6)
+    }
+    val numColor = when {
+        isFocused -> TiviMateHighlightContent.copy(alpha = 0.72f)
+        isCurrent -> Color(0xFF7EC4FF)
+        else -> Color(0xFF6B8098)
+    }
 
-    Surface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .clip(shape)
+            .background(bgColor)
             .focusRequester(rowFocusRequester)
             .clickable(onClick = onClick)
             .testTag("drawer_channel_${channel.id}"),
-        shape = shape,
-        color = bgColor,
-        border = BorderStroke(
-            width = if (isFocused) 1.5.dp else 1.dp,
-            color = when {
-                isFocused -> TiviMateFocusAccent
-                isCurrent -> primary.copy(alpha = 0.46f)
-                else -> Color.White.copy(alpha = 0.045f)
-            },
-        ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 7.dp, vertical = 6.dp),
+                .heightIn(min = 48.dp)
+                .padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height(barHeight)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isFocused) Color(0xFFF3F6FC) else primary),
+                    .height(if (isCurrent && !isFocused) 22.dp else 0.dp)
+                    .background(TiviMateFocusAccent),
             )
+            Spacer(Modifier.width(6.dp))
 
             Text(
                 text = "$index",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontFeatureSettings = "tnum",
-                    fontWeight = if (isCurrent || isFocused) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (isCurrent || isFocused) FontWeight.Bold else FontWeight.Normal,
                 ),
-                color = when {
-                    isFocused -> Color.White
-                    isCurrent -> primary
-                    else -> Color.White.copy(alpha = 0.42f)
-                },
-                modifier = Modifier.width(22.dp),
+                color = numColor,
+                modifier = Modifier.width(26.dp),
             )
 
-            Surface(
-                shape = RoundedCornerShape(7.dp),
-                color = Color.Black.copy(alpha = 0.46f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                modifier = Modifier.size(28.dp),
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (isFocused) Color(0xFF162230) else TiviMateRowBg),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (channel.logoUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = channel.logoUrl,
-                            contentDescription = channel.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (channel.parsedType == StreamContentType.VOD) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.65f),
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
+                if (channel.logoUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = channel.logoUrl,
+                        contentDescription = channel.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(2.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (channel.parsedType == StreamContentType.VOD) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
+
+            Spacer(Modifier.width(9.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = channel.title,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isCurrent || isFocused) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        fontWeight = if (isCurrent || isFocused) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (isCurrent || isFocused) Color.White else Color.White.copy(alpha = 0.88f),
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (channel.tvArchive) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = null,
-                            tint = secondary.copy(alpha = 0.85f),
-                            modifier = Modifier.size(10.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.catchup_badge_short),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = secondary.copy(alpha = 0.85f),
-                            maxLines = 1,
-                        )
-                    }
+                if (isCurrent) {
+                    Spacer(Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(2.dp)
+                            .background(TiviMateFocusAccent),
+                    )
                 }
+            }
+
+            if (channel.tvArchive) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else TiviMateFocusAccent,
+                    modifier = Modifier.size(13.dp),
+                )
+                Spacer(Modifier.width(4.dp))
             }
 
             if (isCurrent) {
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = null,
-                    tint = secondary,
-                    modifier = Modifier.size(16.dp),
+                    tint = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                    modifier = Modifier.size(15.dp),
                 )
             }
+        }
+        if (!isFocused) {
+            HorizontalDivider(
+                color = TiviMateDivider.copy(alpha = 0.45f),
+                thickness = 0.6.dp,
+                modifier = Modifier.padding(start = 10.dp),
+            )
         }
     }
 }

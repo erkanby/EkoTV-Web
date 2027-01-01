@@ -2,10 +2,8 @@ package com.example.ui.screens
 
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -35,9 +32,8 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -56,16 +52,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 import com.example.R
@@ -80,7 +76,6 @@ import com.example.data.ChannelItem
 import com.example.data.PlaybackSyncState
 import com.example.data.StreamContentType
 import com.example.data.UiState
-import com.example.ui.components.CatchUpBadge
 import com.example.ui.components.ChannelLogo
 import com.example.ui.components.EmptyArtworkState
 import com.example.ui.components.FormatUtils
@@ -88,10 +83,14 @@ import com.example.ui.components.ImdbRatingBadge
 import com.example.ui.components.PosterMediaCard
 import com.example.ui.components.PosterThumbnail
 import com.example.ui.components.StreamTypeBadge
-import com.example.ui.components.TopPlaylistsButton
-import com.example.ui.components.TopProfileAvatarButton
+import com.example.ui.components.TiviMateTopHeaderBar
 import com.example.ui.components.tvAwareClickable
-import com.example.ui.components.tvFocusHighlight
+import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMatePanelBg
+import com.example.ui.theme.TiviMateRowBg
 
 private val EPISODE_TITLE_REGEX = Regex("""\bS\d+\s*[BE]\s*\d+\b""", RegexOption.IGNORE_CASE)
 private val SERIES_PREFIX_REGEX = Regex(
@@ -207,112 +206,62 @@ fun HomeScreen(
     val hasAnyContent = allChannels.isNotEmpty() || isCatalogSyncing || resumableSyncState != null
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
         val isCompactLandscape = maxWidth >= 520.dp && maxHeight < 500.dp
         val isWide = maxWidth >= 700.dp
-        val maxContentWidth = if (isWide) 1240.dp else 840.dp
-        val horizontalPad = if (isCompactLandscape) 12.dp else if (isWide) 24.dp else 16.dp
-        val posterWidth = if (isCompactLandscape) 122.dp else if (isWide) 164.dp else 140.dp
+        val horizontalPad = if (isCompactLandscape) 14.dp else if (isWide) 22.dp else 16.dp
+        val posterWidth = if (isCompactLandscape) 118.dp else if (isWide) 154.dp else 132.dp
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = maxContentWidth),
-            contentPadding = PaddingValues(
-                start = horizontalPad,
-                end = horizontalPad,
-                top = if (isCompactLandscape) 8.dp else 16.dp,
-                bottom = if (isCompactLandscape) 24.dp else 104.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 12.dp else 20.dp),
-        ) {
-            // Top Brand Header + Profile Avatar on top-right
-            item(key = "home_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(11.dp),
-                            color = Color(0xFF0B1014),
-                            shadowElevation = 6.dp,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
-                                contentDescription = stringResource(R.string.cd_app_logo),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(11.dp)),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.nav_home),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = userDisplayName.ifBlank { stringResource(R.string.app_name) },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+        Column(modifier = Modifier.fillMaxSize()) {
+            TiviMateTopHeaderBar(
+                title = stringResource(R.string.nav_home),
+                subtitle = userDisplayName.ifBlank { null },
+                userDisplayName = userDisplayName,
+                userPhotoUrl = userPhotoUrl,
+                onOpenPlaylists = onOpenPlaylists,
+                onOpenProfile = onOpenProfile,
+                compact = isCompactLandscape,
+            )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TopPlaylistsButton(onClick = onOpenPlaylists)
-                        TopProfileAvatarButton(
-                            displayName = userDisplayName,
-                            photoUrl = userPhotoUrl,
-                            onClick = onOpenProfile,
-                        )
-                    }
-                }
-            }
-
-            if (isCatalogSyncing) {
-                item(key = "home_sync_banner") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = horizontalPad,
+                    end = horizontalPad,
+                    top = if (isCompactLandscape) 10.dp else 16.dp,
+                    bottom = if (isCompactLandscape) 24.dp else 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 12.dp else 18.dp),
+            ) {
+                if (isCatalogSyncing) {
+                    item(key = "home_sync_banner") {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(TiviMatePanelBg)
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = TiviMateFocusAccent,
                             )
                             Text(
                                 text = "Xtream kataloğu (tüm kategoriler, filmler ve diziler) güncelleniyor…",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = Color(0xFFB5C7DC),
                             )
                         }
                     }
                 }
-            }
 
             // Continue Watching Hero Card (Movies & Series only; Live TV opens directly)
             if (resumableSyncState != null) {
@@ -447,31 +396,29 @@ fun HomeScreen(
             // Subtle hint when user has content/playlists but hasn't watched anything yet
             if (!hasAnyRecent && hasAnyContent) {
                 item(key = "recent_empty_hint") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(TiviMatePanelBg)
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.recent_empty_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = TiviMateFocusAccent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.recent_empty_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9CB0C5),
+                        )
                     }
                 }
+            }
             }
         }
     }
@@ -557,173 +504,130 @@ private fun RemoveRecentConfirmDialog(
                         else -> false
                     }
                 },
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
+            shape = RoundedCornerShape(6.dp),
+            color = TiviMatePanelBg,
             shadowElevation = 18.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.42f),
-                        outlineColor.copy(alpha = 0.7f),
-                    )
-                ),
-            ),
+            border = BorderStroke(1.dp, TiviMateDivider),
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Box(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(92.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    primaryColor.copy(alpha = 0.12f),
-                                    Color.Transparent,
-                                )
-                            )
-                        )
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Recessed item preview strip
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, outlineColor.copy(alpha = 0.55f)),
+                    ChannelLogo(
+                        title = targetItem.title,
+                        logoUrl = targetItem.logoUrl,
+                        size = 34.dp,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            ChannelLogo(
-                                title = targetItem.title,
-                                logoUrl = targetItem.logoUrl,
-                                size = 34.dp,
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = targetItem.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (targetItem.groupName.isNotBlank()) {
-                                    Text(
-                                        text = targetItem.groupName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Action 1: Add / Remove Favorite
-                    Surface(
-                        onClick = onToggleFavorite,
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .focusRequester(favoriteFocusRequester)
-                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
-                            .testTag("toggle_favorite_recent_button"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (targetItem.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = targetItem.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (targetItem.groupName.isNotBlank()) {
                             Text(
-                                text = if (targetItem.favorite) "Favorilerden Çıkar" else "Favorilere Ekle",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                text = targetItem.groupName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF8CA0B6),
                                 maxLines = 1,
-                            )
-                        }
-                    }
-
-                    // Action 2: Remove from Recently Watched
-                    Surface(
-                        onClick = onConfirm,
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        border = BorderStroke(1.dp, errorColor.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
-                            .testTag("confirm_remove_recent_button"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.remove_recent_title),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    // Action 3: Cancel
-                    Surface(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, outlineColor.copy(alpha = 0.85f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
-                            .testTag("cancel_remove_recent_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = stringResource(R.string.cancel_action),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
+                Spacer(Modifier.height(6.dp))
+
+                HomeDialogActionRow(
+                    icon = if (targetItem.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    label = if (targetItem.favorite) "Favorilerden Çıkar" else "Favorilere Ekle",
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .focusRequester(favoriteFocusRequester)
+                        .testTag("toggle_favorite_recent_button"),
+                )
+
+                HomeDialogActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = stringResource(R.string.remove_recent_title),
+                    destructive = true,
+                    onClick = onConfirm,
+                    modifier = Modifier.testTag("confirm_remove_recent_button"),
+                )
+
+                HomeDialogActionRow(
+                    icon = null,
+                    label = stringResource(R.string.cancel_action),
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("cancel_remove_recent_button"),
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun HomeDialogActionRow(
+    icon: ImageVector?,
+    label: String,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = if (isFocused) TiviMateHighlightBar else Color.Transparent
+    val fgColor = when {
+        isFocused -> TiviMateHighlightContent
+        destructive -> MaterialTheme.colorScheme.error
+        else -> Color(0xFFE2ECF6)
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .height(48.dp)
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = fgColor,
+            maxLines = 1,
+        )
     }
 }
 
@@ -733,37 +637,43 @@ private fun HomeSectionHeader(
     title: String,
     countText: String,
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = TiviMateFocusAccent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground,
+                text = countText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = Color(0xFF7D92A8),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = countText,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+        HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.65f), thickness = 0.75.dp)
     }
 }
 
@@ -777,20 +687,27 @@ private fun ContinueWatchingHeroCard(
         painterResource(R.drawable.img_stream_banner_1798105544246)
     } else null
     val isPoster = syncState.parsedType == StreamContentType.VOD || syncState.parsedType == StreamContentType.SERIES
+    var isFocused by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(shape = RoundedCornerShape(24.dp), focusedScale = 1.015f)
-            .clip(RoundedCornerShape(24.dp))
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
             .tvAwareClickable(
                 onClick = onResume,
                 onLongClick = onLongClick,
             )
             .testTag("continue_watching_card"),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(4.dp),
+        color = TiviMatePanelBg,
+        border = BorderStroke(
+            width = if (isFocused) 2.5.dp else 1.dp,
+            color = if (isFocused) TiviMateHighlightBar else TiviMateDivider,
+        ),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             AsyncImage(
@@ -807,8 +724,8 @@ private fun ContinueWatchingHeroCard(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xFF0B0D12).copy(alpha = 0.94f),
-                                Color(0xFF0B0D12).copy(alpha = 0.70f),
+                                Color(0xFF0B1119).copy(alpha = 0.96f),
+                                Color(0xFF0E141C).copy(alpha = 0.80f),
                             )
                         )
                     )
@@ -816,7 +733,7 @@ private fun ContinueWatchingHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -824,9 +741,12 @@ private fun ContinueWatchingHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.continue_watching),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.secondary,
+                        text = stringResource(R.string.continue_watching).uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        color = TiviMateFocusAccent,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -839,17 +759,17 @@ private fun ContinueWatchingHeroCard(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isPoster) {
                         PosterThumbnail(
                             title = syncState.channelTitle,
                             posterUrl = syncState.logoUrl,
-                            cornerRadius = 12.dp,
+                            cornerRadius = 4.dp,
                             modifier = Modifier
-                                .width(54.dp)
-                                .height(78.dp),
+                                .width(52.dp)
+                                .height(76.dp),
                         )
                     } else {
                         ChannelLogo(
@@ -862,8 +782,8 @@ private fun ContinueWatchingHeroCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = syncState.channelTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -875,79 +795,77 @@ private fun ContinueWatchingHeroCard(
                             Icon(
                                 imageVector = Icons.Rounded.Devices,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp),
+                                tint = Color(0xFF8CA0B6),
+                                modifier = Modifier.size(13.dp),
                             )
                             val yearPrefix = syncState.releaseYear.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty()
                             Text(
                                 text = "$yearPrefix${syncState.deviceName} • ${FormatUtils.formatRelativeTimeTr(syncState.updatedAt)}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = Color(0xFF8CA0B6),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (isFocused) TiviMateHighlightBar else TiviMateFocusAccent)
+                            .padding(horizontal = 14.dp)
+                            .testTag("hero_resume_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = if (isFocused) TiviMateHighlightContent else Color.White,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Text(
+                            text = if (syncState.parsedType == StreamContentType.VOD && syncState.positionMs > 3_000L) {
+                                "${stringResource(R.string.resume_button)} (${FormatUtils.formatDuration(syncState.positionMs)})"
+                            } else {
+                                stringResource(R.string.watch_now)
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (isFocused) TiviMateHighlightContent else Color.White,
+                            maxLines = 1,
+                        )
+                    }
                 }
 
                 if (syncState.parsedType == StreamContentType.VOD && syncState.positionMs > 0L) {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
                             text = FormatUtils.formatDuration(syncState.positionMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = TiviMateFocusAccent,
                         )
                         if (syncState.durationMs > 0L) {
                             Text(
                                 text = FormatUtils.formatDuration(syncState.durationMs),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = Color(0xFF8CA0B6),
                             )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
                     LinearProgressIndicator(
                         progress = { syncState.progressFraction.coerceAtLeast(0.03f) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = MaterialTheme.colorScheme.secondary,
-                        trackColor = Color.White.copy(alpha = 0.14f),
-                        strokeCap = StrokeCap.Round,
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Button(
-                    onClick = onResume,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("hero_resume_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (syncState.parsedType == StreamContentType.VOD && syncState.positionMs > 3_000L) {
-                            "${stringResource(R.string.resume_button)} (${FormatUtils.formatDuration(syncState.positionMs)})"
-                        } else {
-                            stringResource(R.string.watch_now)
-                        },
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            .height(3.dp),
+                        color = TiviMateFocusAccent,
+                        trackColor = Color.White.copy(alpha = 0.16f),
+                        strokeCap = StrokeCap.Butt,
                     )
                 }
             }
@@ -961,57 +879,80 @@ private fun RecentLiveCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    Surface(
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = if (isFocused) TiviMateHighlightBar else TiviMatePanelBg
+    val primaryInk = if (isFocused) TiviMateHighlightContent else Color(0xFFE8F0F8)
+    val secondaryInk = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else Color(0xFF7D92A8)
+
+    Row(
         modifier = Modifier
-            .width(188.dp)
-            .height(94.dp)
-            .tvFocusHighlight(shape = RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .width(224.dp)
+            .height(66.dp)
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
             .tvAwareClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
+            .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("recent_live_card_${channel.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .width(50.dp)
+                .height(36.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (isFocused) Color(0xFF172230) else TiviMateRowBg),
+            contentAlignment = Alignment.Center,
         ) {
+            if (channel.logoUrl.isNotBlank()) {
+                AsyncImage(
+                    model = channel.logoUrl,
+                    contentDescription = channel.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp),
+                )
+            } else {
+                ChannelLogo(title = channel.title, logoUrl = "", size = 28.dp)
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = channel.title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = primaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                ChannelLogo(title = channel.title, logoUrl = channel.logoUrl, size = 30.dp)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (channel.tvArchive) {
-                        CatchUpBadge(archiveDays = channel.tvArchiveDuration, compact = true)
-                    }
-                    StreamTypeBadge(type = StreamContentType.LIVE)
+                if (channel.tvArchive) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else TiviMateFocusAccent,
+                        modifier = Modifier.size(12.dp),
+                    )
                 }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = channel.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = channel.lastDeviceName.ifBlank { channel.groupName },
+                    text = channel.groupName.ifBlank { channel.lastDeviceName },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = secondaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

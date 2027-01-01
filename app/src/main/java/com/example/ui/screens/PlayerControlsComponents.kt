@@ -136,8 +136,12 @@ import com.example.ui.components.FormatUtils
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.LivePulseRed
 import com.example.ui.theme.TiviMateBufferFill
+import com.example.ui.theme.TiviMateDivider
 import com.example.ui.theme.TiviMateFocusAccent
 import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMateRowBg
 import java.util.Locale
 
 internal data class AspectPreset(
@@ -154,9 +158,9 @@ internal data class SelectableTrack(
     val isSelected: Boolean,
 )
 
-internal val GlassSurfaceDark = Color(0xFF0E151F).copy(alpha = 0.80f)
-internal val GlassSurfaceDock = Color(0xE80D141E)
-internal val GlassBorderLight = Color(0xFF2B3D54)
+internal val GlassSurfaceDark = Color(0xFF0E151F).copy(alpha = 0.82f)
+internal val GlassSurfaceDock = Color(0xEE0C131C)
+internal val GlassBorderLight = TiviMateDivider
 
 @Composable
 internal fun PlayerTopHeader(
@@ -198,24 +202,29 @@ internal fun PlayerTopHeader(
         ) {
             if (!isDockedSplitMode) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = GlassSurfaceDark,
-                    border = BorderStroke(1.dp, GlassBorderLight),
-                    modifier = Modifier.size(42.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    color = TiviMateRowBg.copy(alpha = 0.92f),
+                    border = BorderStroke(0.5.dp, TiviMateDivider),
+                    modifier = Modifier
+                        .width(54.dp)
+                        .height(36.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (channel.logoUrl.isNotBlank()) {
                             AsyncImage(
                                 model = channel.logoUrl,
                                 contentDescription = channel.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(42.dp),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                                    .padding(3.dp),
                             )
                         } else {
                             Icon(
                                 imageVector = if (isSeekableVod) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
+                                tint = TiviMateFocusAccent,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -303,26 +312,22 @@ internal fun PlayerTopHeader(
             }
         }
 
-        // Broadcast Clock pill (fullscreen landscape / TV)
+        // TiviMate minimal crisp live clock (fullscreen landscape / TV)
         if (isLandscape && !isDockedSplitMode) {
             val clockText = remember(System.currentTimeMillis() / 30_000L) {
                 FormatUtils.formatEpgTime(System.currentTimeMillis())
             }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = GlassSurfaceDark,
-                border = BorderStroke(1.dp, GlassBorderLight),
-            ) {
-                Text(
-                    text = clockText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = Color.White.copy(alpha = 0.90f),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
-            }
+            Text(
+                text = clockText,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Light,
+                    fontFeatureSettings = "tnum",
+                    letterSpacing = 0.5.sp,
+                ),
+                color = Color.White.copy(alpha = 0.94f),
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
         }
 
         // Grouped right action glass capsule (phone & tablet only; hidden on TV)
@@ -569,8 +574,8 @@ internal fun PlayerBottomDock(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (isDockedSplitMode) 0.dp else if (isLandscape) 12.dp else 10.dp,
-                vertical = if (isDockedSplitMode) 0.dp else if (isLandscape) 8.dp else 8.dp,
+                horizontal = 0.dp,
+                vertical = 0.dp,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -581,9 +586,9 @@ internal fun PlayerBottomDock(
             exit = fadeOut() + scaleOut(targetScale = 0.9f),
         ) {
             Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.92f),
-                modifier = Modifier.padding(bottom = 6.dp),
+                shape = RoundedCornerShape(4.dp),
+                color = TiviMateHighlightBar,
+                modifier = Modifier.padding(bottom = 8.dp),
             ) {
                 Text(
                     text = FormatUtils.formatDuration(sliderPreviewMs),
@@ -591,8 +596,8 @@ internal fun PlayerBottomDock(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = MaterialTheme.colorScheme.onSecondary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                    color = TiviMateHighlightContent,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
         }
@@ -610,9 +615,9 @@ internal fun PlayerBottomDock(
                 "$previewClock  •  -${formatBehindLiveLabel(liveBehindMs)}"
             }
             Surface(
-                shape = RoundedCornerShape(50),
-                color = if (liveBehindMs < 30_000L) LivePulseRed else MaterialTheme.colorScheme.secondary.copy(alpha = 0.94f),
-                modifier = Modifier.padding(bottom = 6.dp),
+                shape = RoundedCornerShape(4.dp),
+                color = if (liveBehindMs < 30_000L) LivePulseRed else TiviMateHighlightBar,
+                modifier = Modifier.padding(bottom = 8.dp),
             ) {
                 Text(
                     text = previewLabel,
@@ -620,24 +625,37 @@ internal fun PlayerBottomDock(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = if (liveBehindMs < 30_000L) Color.White else MaterialTheme.colorScheme.onSecondary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                    color = if (liveBehindMs < 30_000L) Color.White else TiviMateHighlightContent,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
         }
 
-        // TiviMate v5.x Midnight Slate Info & Control Dock on fullscreen; slim strip on portrait docked split
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = if (isDockedSplitMode) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
-            color = if (isDockedSplitMode) Color.Transparent else GlassSurfaceDock,
-            border = if (isDockedSplitMode) null else BorderStroke(1.dp, GlassBorderLight),
+        // Authentic TiviMate v5.x edge-to-edge bottom OSD panel (flush bottom, crisp top hairline)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    if (isDockedSplitMode) {
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xE60D141E),
+                                Color(0xF7090F17),
+                            )
+                        )
+                    }
+                ),
         ) {
+            if (!isDockedSplitMode) {
+                HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = if (isDockedSplitMode) 8.dp else 16.dp,
+                        horizontal = if (isDockedSplitMode) 8.dp else if (isLandscape) 22.dp else 14.dp,
                         vertical = if (isDockedSplitMode) 0.dp else 10.dp,
                     ),
             ) {
@@ -1044,27 +1062,16 @@ internal fun PlayerBottomDock(
                     }
 
                     if (activeAudioCodec.isNotBlank() && (isTv || (isLandscape && !isDockedSplitMode))) {
-                        Surface(
-                            modifier = Modifier.height(DockChipHeight),
-                            shape = DockChipShape,
-                            color = DockChipGlassFill,
-                            border = BorderStroke(1.dp, DockChipGlassBorder),
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = activeAudioCodec,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                        Text(
+                            text = activeAudioCodec,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = Color(0xFF9AB0C7),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
                     }
 
                     NetworkSpeedPill(
@@ -1362,10 +1369,10 @@ internal fun SlimPlayerSeekBar(
     }
 }
 
-private val DockChipHeight = 32.dp
-private val DockChipShape = RoundedCornerShape(7.dp)
-private val DockChipGlassFill = Color(0xFF172332)
-private val DockChipGlassBorder = Color(0xFF2B3D54)
+private val DockChipHeight = 34.dp
+private val DockChipShape = RoundedCornerShape(4.dp)
+private val DockChipGlassFill = Color.White.copy(alpha = 0.06f)
+private val DockChipGlassBorder = Color.Transparent
 
 @Composable
 internal fun DockActionChip(
@@ -1378,6 +1385,17 @@ internal fun DockActionChip(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val containerColor = when {
+        isFocused -> TiviMateHighlightBar
+        highlighted -> TiviMateFocusFill
+        else -> Color.Transparent
+    }
+    val fgColor = when {
+        isFocused -> TiviMateHighlightContent
+        highlighted -> Color(0xFF63B8FF)
+        else -> Color(0xFFD6E2F0)
+    }
+
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -1394,38 +1412,26 @@ internal fun DockActionChip(
                 .clip(DockChipShape)
                 .indication(interactionSource, ripple(bounded = true)),
             shape = DockChipShape,
-            color = when {
-                isFocused -> TiviMateFocusFill
-                highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
-                else -> DockChipGlassFill
-            },
-            border = BorderStroke(
-                width = if (isFocused) 1.5.dp else 1.dp,
-                color = when {
-                    isFocused -> TiviMateFocusAccent
-                    highlighted -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f)
-                    else -> DockChipGlassBorder
-                },
-            ),
+            color = containerColor,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
-                    tint = if (highlighted) MaterialTheme.colorScheme.secondary else Color.White.copy(alpha = 0.90f),
-                    modifier = Modifier.size(14.dp),
+                    tint = fgColor,
+                    modifier = Modifier.size(16.dp),
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isFocused || highlighted) FontWeight.Bold else FontWeight.Medium,
                     ),
-                    color = Color.White,
+                    color = fgColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1450,34 +1456,30 @@ internal fun LivePulseBadge(
         label = "pulse_alpha",
     )
 
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(50),
-        color = LivePulseRed.copy(alpha = 0.20f),
-        border = BorderStroke(1.dp, LivePulseRed.copy(alpha = 0.52f)),
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(LivePulseRed.copy(alpha = 0.18f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(LivePulseRed.copy(alpha = pulseAlpha)),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp,
-                ),
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(LivePulseRed.copy(alpha = pulseAlpha)),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+            ),
+            color = Color.White,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1486,34 +1488,24 @@ internal fun VideoQualityPill(
     qualityText: String,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.height(DockChipHeight),
-        shape = DockChipShape,
-        color = DockChipGlassFill,
-        border = BorderStroke(1.dp, DockChipGlassBorder),
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color.White.copy(alpha = 0.07f))
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.HighQuality,
-                contentDescription = stringResource(R.string.cd_video_quality),
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = qualityText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
+        Text(
+            text = qualityText,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = Color(0xFFB5C7DC),
+            maxLines = 1,
+        )
     }
 }
 
@@ -1522,34 +1514,30 @@ internal fun NetworkSpeedPill(
     speedText: String,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.height(DockChipHeight),
-        shape = DockChipShape,
-        color = DockChipGlassFill,
-        border = BorderStroke(1.dp, DockChipGlassBorder),
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color.White.copy(alpha = 0.07f))
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ArrowDownward,
-                contentDescription = "Anlık indirme hızı",
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = speedText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
+        Icon(
+            imageVector = Icons.Rounded.ArrowDownward,
+            contentDescription = "Anlık indirme hızı",
+            tint = Color(0xFF7EC4FF),
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = speedText,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = Color(0xFFB5C7DC),
+            maxLines = 1,
+        )
     }
 }
 

@@ -1,6 +1,9 @@
 package com.example.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,24 +35,26 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -105,6 +110,7 @@ import com.example.data.XtreamCatalogCache
 import com.example.ui.components.ItemFavoriteActionDialog
 import com.example.ui.components.LocalFavoriteMenuRequester
 import com.example.ui.components.LocalNavigationRailFocusRequester
+import com.example.ui.components.LocalUsingSideRail
 import com.example.ui.components.rememberIsTelevision
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AddPlaylistBottomSheet
@@ -118,7 +124,11 @@ import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.state.IptvViewModel
-import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMatePanelBg
 import com.example.ui.theme.TiviMateSidebarBg
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -132,11 +142,11 @@ private enum class AppTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
+    SEARCH("search", R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search),
     HOME("home", R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
     LIVE("live", R.string.nav_live, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv),
-    SERIES("series", R.string.nav_series, Icons.Rounded.Tv, Icons.Outlined.Tv),
     MOVIES("movies", R.string.nav_movies, Icons.Rounded.Movie, Icons.Outlined.Movie),
-    SEARCH("search", R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search),
+    SERIES("series", R.string.nav_series, Icons.Rounded.Tv, Icons.Outlined.Tv),
     FAVORITES("favorites", R.string.nav_favorites, Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
 }
 
@@ -307,7 +317,13 @@ private fun AuthenticatedAppShell(
     }
 
     val railFocusRequesters = remember { AppTab.entries.associateWith { FocusRequester() } }
-    val activeRailFocusRequester = railFocusRequesters[currentTab]
+    val playlistsRailFocusRequester = remember { FocusRequester() }
+    val settingsRailFocusRequester = remember { FocusRequester() }
+    val activeRailFocusRequester = when {
+        showProfile -> settingsRailFocusRequester
+        showPlaylists -> playlistsRailFocusRequester
+        else -> railFocusRequesters[currentTab]
+    }
 
     CompositionLocalProvider(
         LocalFavoriteMenuRequester provides { target -> pendingFavoriteMenuItem = target },
@@ -318,6 +334,7 @@ private fun AuthenticatedAppShell(
             val isCompactLandscape = !isTv && maxWidth >= 560.dp && maxHeight < 500.dp
             val useRail = isTv || maxWidth >= 600.dp || isCompactLandscape
 
+            CompositionLocalProvider(LocalUsingSideRail provides useRail) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets.safeDrawing,
@@ -326,9 +343,9 @@ private fun AuthenticatedAppShell(
                     if (!showProfile && showPlaylists) {
                         FloatingActionButton(
                             onClick = { showAddSheet = true },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shape = RoundedCornerShape(18.dp),
+                            containerColor = TiviMateFocusAccent,
+                            contentColor = Color.White,
+                            shape = RoundedCornerShape(6.dp),
                             modifier = Modifier.testTag("fab_add_playlist"),
                         ) {
                             Icon(
@@ -341,74 +358,72 @@ private fun AuthenticatedAppShell(
                 bottomBar = {
                     if (!useRail) {
                         Surface(
-                            color = MaterialTheme.colorScheme.surface,
+                            color = TiviMateSidebarBg,
                             tonalElevation = 0.dp,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .windowInsetsPadding(WindowInsets.navigationBars)
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AppTab.entries.forEach { tab ->
-                                    val selected = !showProfile && !showPlaylists && currentTab == tab
-                                    val fgColor = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 52.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = ripple(bounded = true),
-                                                onClick = {
-                                                    showProfile = false
-                                                    showPlaylists = false
-                                                    currentTab = tab
-                                                },
-                                            )
-                                            .testTag("nav_${tab.route}"),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center,
-                                    ) {
-                                        Box(
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .windowInsetsPadding(WindowInsets.navigationBars)
+                                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AppTab.entries.forEach { tab ->
+                                        val selected = !showProfile && !showPlaylists && currentTab == tab
+                                        val fgColor = if (selected) {
+                                            TiviMateFocusAccent
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Column(
                                             modifier = Modifier
-                                                .width(38.dp)
-                                                .height(26.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .background(
-                                                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                                                    else Color.Transparent
-                                                ),
-                                            contentAlignment = Alignment.Center,
+                                                .weight(1f)
+                                                .heightIn(min = 50.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = ripple(bounded = true),
+                                                    onClick = {
+                                                        showProfile = false
+                                                        showPlaylists = false
+                                                        currentTab = tab
+                                                    },
+                                                )
+                                                .testTag("nav_${tab.route}"),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
                                         ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(24.dp)
+                                                    .height(2.dp)
+                                                    .background(if (selected) TiviMateFocusAccent else Color.Transparent),
+                                            )
+                                            Spacer(Modifier.height(5.dp))
                                             Icon(
                                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                                 contentDescription = stringResource(tab.labelRes),
                                                 tint = fgColor,
-                                                modifier = Modifier.size(19.dp),
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = stringResource(tab.labelRes),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.5.sp,
+                                                    lineHeight = 11.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = fgColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(
-                                            text = stringResource(tab.labelRes),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.5.sp,
-                                                lineHeight = 11.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            ),
-                                            color = fgColor,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
                                     }
                                 }
                             }
@@ -434,112 +449,44 @@ private fun AuthenticatedAppShell(
                                     showPlaylists = false
                                     currentTab = tab
                                 },
+                                onOpenPlaylists = {
+                                    showProfile = false
+                                    showPlaylists = true
+                                },
+                                onOpenProfile = {
+                                    showPlaylists = false
+                                    showProfile = true
+                                },
                             )
                             VerticalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                color = TiviMateDivider,
                                 thickness = 1.dp,
                             )
                         } else {
-                            NavigationRail(
-                                containerColor = TiviMateSidebarBg,
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                                ) {
-                                    AppTab.entries.forEach { tab ->
-                                        val selected = !showProfile && !showPlaylists && currentTab == tab
-                                        val tabRequester = railFocusRequesters.getValue(tab)
-                                        var isFocused by remember { mutableStateOf(false) }
-                                        val pillColor = when {
-                                            isFocused -> TiviMateFocusFill
-                                            selected -> MaterialTheme.colorScheme.primaryContainer
-                                            else -> Color.Transparent
-                                        }
-                                        val fgColor = when {
-                                            isFocused -> Color.White
-                                            selected -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .width(70.dp)
-                                                .heightIn(min = 54.dp)
-                                                .focusRequester(tabRequester)
-                                                .focusProperties { canFocus = !isOverlayOpen }
-                                                .onFocusChanged { state ->
-                                                    val focusedNow = state.isFocused || state.hasFocus
-                                                    if (isFocused != focusedNow) {
-                                                        isFocused = focusedNow
-                                                    }
-                                                }
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (isFocused) TiviMateFocusFill.copy(alpha = 0.55f) else Color.Transparent)
-                                                .clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
-                                                    onClick = {
-                                                        showProfile = false
-                                                        showPlaylists = false
-                                                        currentTab = tab
-                                                    },
-                                                )
-                                                .padding(vertical = 6.dp)
-                                                .testTag("rail_${tab.route}"),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(3.dp)
-                                                    .height(if (selected || isFocused) 26.dp else 0.dp)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(
-                                                        if (isFocused) MaterialTheme.colorScheme.secondary
-                                                        else MaterialTheme.colorScheme.primary
-                                                    ),
-                                            )
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center,
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .width(46.dp)
-                                                        .height(28.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(pillColor),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (selected || isFocused) tab.selectedIcon else tab.unselectedIcon,
-                                                        contentDescription = stringResource(tab.labelRes),
-                                                        tint = fgColor,
-                                                        modifier = Modifier.size(if (isFocused) 22.dp else 20.dp),
-                                                    )
-                                                }
-                                                Spacer(Modifier.height(3.dp))
-                                                Text(
-                                                    text = stringResource(tab.labelRes),
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontSize = 10.5.sp,
-                                                        fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
-                                                    ),
-                                                    color = fgColor,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            TiviMateCollapsibleSidebar(
+                                currentTab = currentTab,
+                                showProfile = showProfile,
+                                showPlaylists = showPlaylists,
+                                railFocusRequesters = railFocusRequesters,
+                                playlistsFocusRequester = playlistsRailFocusRequester,
+                                settingsFocusRequester = settingsRailFocusRequester,
+                                isOverlayOpen = isOverlayOpen,
+                                onSelectTab = { tab ->
+                                    showProfile = false
+                                    showPlaylists = false
+                                    currentTab = tab
+                                },
+                                onOpenPlaylists = {
+                                    showProfile = false
+                                    showPlaylists = true
+                                },
+                                onOpenSettings = {
+                                    showPlaylists = false
+                                    showProfile = true
+                                },
+                            )
                             VerticalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                                color = TiviMateDivider,
                                 thickness = 1.dp,
                             )
                         }
@@ -548,11 +495,7 @@ private fun AuthenticatedAppShell(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
-                            .padding(
-                                horizontal = if (isTv) 16.dp else 0.dp,
-                                vertical = if (isTv) 10.dp else 0.dp,
-                            ),
+                            .fillMaxSize(),
                     ) {
                         val inlineMiniPlayer = dockedMiniPlayer
                         if (isShowingInlineMiniPlayer && inlineMiniPlayer != null) {
@@ -771,6 +714,7 @@ private fun AuthenticatedAppShell(
                     }
                 }
             }
+            } // end LocalUsingSideRail
         }
 
         if (playerChannel != null) {
@@ -906,20 +850,20 @@ private fun ExitAppConfirmDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF101522),
-        shape = RoundedCornerShape(24.dp),
+        containerColor = TiviMatePanelBg,
+        shape = RoundedCornerShape(8.dp),
         icon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp),
+                tint = TiviMateFocusAccent,
+                modifier = Modifier.size(26.dp),
             )
         },
         title = {
             Text(
                 text = stringResource(R.string.exit_confirm_title),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
             )
         },
@@ -933,12 +877,12 @@ private fun ExitAppConfirmDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, TiviMateDivider),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .focusRequester(cancelFocusRequester)
-                    .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                    .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
                     .testTag("exit_dialog_cancel"),
             ) {
                 Text(
@@ -951,14 +895,14 @@ private fun ExitAppConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirmExit,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = TiviMateFocusAccent,
+                    contentColor = Color.White,
                 ),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                    .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
                     .testTag("exit_dialog_confirm"),
             ) {
                 Text(
@@ -970,6 +914,185 @@ private fun ExitAppConfirmDialog(
     )
 }
 
+/**
+ * Authentic TiviMate v5.x collapsible left menu rail:
+ * - Compact icon-only strip (56.dp) while browsing content
+ * - Smoothly expands to 216.dp horizontal icon + label rows when focused
+ * - Signature bright icy-white focus highlight bar (#E6EEF8) with crisp dark ink (#0C131C),
+ *   zero white square outline box, and bottom-anchored Playlists + Settings items
+ */
+@Composable
+private fun TiviMateCollapsibleSidebar(
+    currentTab: AppTab,
+    showProfile: Boolean,
+    showPlaylists: Boolean,
+    railFocusRequesters: Map<AppTab, FocusRequester>,
+    playlistsFocusRequester: FocusRequester,
+    settingsFocusRequester: FocusRequester,
+    isOverlayOpen: Boolean,
+    onSelectTab: (AppTab) -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    var sidebarHasFocus by remember { mutableStateOf(false) }
+    val animatedWidth by animateDpAsState(
+        targetValue = if (sidebarHasFocus) 216.dp else 56.dp,
+        animationSpec = tween(durationMillis = 155, easing = FastOutSlowInEasing),
+        label = "tivimate_sidebar_width",
+    )
+    val showLabels = animatedWidth > 110.dp
+
+    Surface(
+        color = TiviMateSidebarBg,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .width(animatedWidth)
+            .fillMaxHeight()
+            .onFocusChanged { state ->
+                val next = state.hasFocus || state.isFocused
+                if (sidebarHasFocus != next) sidebarHasFocus = next
+            },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            AppTab.entries.forEach { tab ->
+                val selected = !showProfile && !showPlaylists && currentTab == tab
+                TiviMateSidebarRow(
+                    icon = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    label = stringResource(tab.labelRes),
+                    selected = selected,
+                    expanded = showLabels,
+                    focusRequester = railFocusRequesters.getValue(tab),
+                    canFocus = !isOverlayOpen,
+                    onClick = { onSelectTab(tab) },
+                    modifier = Modifier.testTag("rail_${tab.route}"),
+                )
+            }
+
+            Spacer(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 16.dp),
+            )
+
+            HorizontalDivider(
+                color = TiviMateDivider.copy(alpha = 0.75f),
+                thickness = 1.dp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+
+            TiviMateSidebarRow(
+                icon = if (showPlaylists) Icons.Rounded.PlaylistPlay else Icons.Outlined.PlaylistPlay,
+                label = stringResource(R.string.nav_playlists),
+                selected = showPlaylists,
+                expanded = showLabels,
+                focusRequester = playlistsFocusRequester,
+                canFocus = !isOverlayOpen,
+                onClick = onOpenPlaylists,
+                modifier = Modifier.testTag("rail_playlists"),
+            )
+
+            TiviMateSidebarRow(
+                icon = if (showProfile) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                label = stringResource(R.string.profile_title),
+                selected = showProfile,
+                expanded = showLabels,
+                focusRequester = settingsFocusRequester,
+                canFocus = !isOverlayOpen,
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("rail_settings"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TiviMateSidebarRow(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    expanded: Boolean,
+    focusRequester: FocusRequester,
+    canFocus: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> TiviMateHighlightBar
+        else -> Color.Transparent
+    }
+    val contentColor = when {
+        isFocused -> TiviMateHighlightContent
+        selected -> Color(0xFF63B8FF)
+        else -> Color(0xFF8CA0B6)
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .height(46.dp)
+            .focusRequester(focusRequester)
+            .focusProperties { this.canFocus = canFocus }
+            .onFocusChanged { state ->
+                val focusedNow = state.isFocused || state.hasFocus
+                if (isFocused != focusedNow) isFocused = focusedNow
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Sleek TiviMate left active accent strip (hidden when focused since whole bar highlights)
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(if (selected && !isFocused) 24.dp else 0.dp)
+                .background(TiviMateFocusAccent),
+        )
+        Box(
+            modifier = Modifier
+                .width(45.dp)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 14.5.sp,
+                    fontWeight = if (isFocused || selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun CompactPhoneNavigationRail(
     currentTab: AppTab,
@@ -978,12 +1101,14 @@ private fun CompactPhoneNavigationRail(
     railFocusRequesters: Map<AppTab, FocusRequester>,
     isOverlayOpen: Boolean,
     onSelectTab: (AppTab) -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenProfile: () -> Unit,
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = TiviMateSidebarBg,
         tonalElevation = 0.dp,
         modifier = Modifier
-            .width(64.dp)
+            .width(56.dp)
             .fillMaxHeight(),
     ) {
         Column(
@@ -992,21 +1117,17 @@ private fun CompactPhoneNavigationRail(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             AppTab.entries.forEach { tab ->
                 val selected = !showProfile && !showPlaylists && currentTab == tab
-                val fgColor = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
+                val fgColor = if (selected) TiviMateFocusAccent else Color(0xFF8CA0B6)
                 val tabRequester = railFocusRequesters[tab]
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(4.dp))
                         .then(if (tabRequester != null) Modifier.focusRequester(tabRequester) else Modifier)
                         .focusProperties { canFocus = !isOverlayOpen }
                         .clickable(
@@ -1014,43 +1135,61 @@ private fun CompactPhoneNavigationRail(
                             indication = ripple(bounded = true),
                             onClick = { onSelectTab(tab) },
                         )
-                        .padding(vertical = 4.dp)
                         .testTag("rail_${tab.route}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(40.dp)
-                            .height(24.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else Color.Transparent
-                            ),
+                            .width(3.dp)
+                            .height(if (selected) 22.dp else 0.dp)
+                            .background(TiviMateFocusAccent),
+                    )
+                    Box(
+                        modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = stringResource(tab.labelRes),
                             tint = fgColor,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(tab.labelRes),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.5.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = fgColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
+            }
+
+            Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
+            HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = onOpenPlaylists),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlaylistPlay,
+                    contentDescription = stringResource(R.string.nav_playlists),
+                    tint = if (showPlaylists) TiviMateFocusAccent else Color(0xFF8CA0B6),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = onOpenProfile),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.profile_title),
+                    tint = if (showProfile) TiviMateFocusAccent else Color(0xFF8CA0B6),
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,8 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -71,8 +74,13 @@ import com.example.ui.components.PosterThumbnail
 import com.example.ui.components.StreamTypeBadge
 import com.example.ui.components.WatchedBadge
 import com.example.ui.components.tvFocusHighlight
-import com.example.ui.theme.SignalTealHighlight
-import com.example.ui.theme.SignalTealSoft
+import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMateFocusAccent
+import com.example.ui.theme.TiviMateFocusFill
+import com.example.ui.theme.TiviMateHighlightBar
+import com.example.ui.theme.TiviMateHighlightContent
+import com.example.ui.theme.TiviMatePanelBg
+import com.example.ui.theme.TiviMateRowBg
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -168,7 +176,8 @@ fun MediaDetailSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+        containerColor = TiviMatePanelBg,
     ) {
         Column(
             modifier = Modifier
@@ -186,7 +195,7 @@ fun MediaDetailSheet(
                 PosterThumbnail(
                     title = item.title,
                     posterUrl = displayPoster,
-                    cornerRadius = 16.dp,
+                    cornerRadius = 4.dp,
                     modifier = Modifier
                         .width(114.dp)
                         .aspectRatio(2f / 3f),
@@ -274,19 +283,18 @@ fun MediaDetailSheet(
                                 } else {
                                     "${FormatUtils.formatDuration(item.positionMs)} noktasında"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SignalTealSoft,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = TiviMateFocusAccent,
                             )
                             if (item.progressFraction > 0f) {
                                 LinearProgressIndicator(
                                     progress = { item.progressFraction },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(50)),
-                                    color = SignalTealHighlight,
-                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    strokeCap = StrokeCap.Round,
+                                        .height(3.dp),
+                                    color = TiviMateFocusAccent,
+                                    trackColor = Color.White.copy(alpha = 0.14f),
+                                    strokeCap = StrokeCap.Butt,
                                 )
                             }
                         }
@@ -306,16 +314,16 @@ fun MediaDetailSheet(
                 // VOD Action Buttons — auto-focused so pressing OK resumes/plays immediately
                 Button(
                     onClick = { onPlayVod(item, item.isWatched) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(4.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        containerColor = TiviMateFocusAccent,
+                        contentColor = Color.White,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(50.dp)
                         .focusRequester(primaryActionFocusRequester)
-                        .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                        .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
                         .testTag("detail_play_button"),
                 ) {
                     Icon(
@@ -336,12 +344,12 @@ fun MediaDetailSheet(
                 if (item.hasResumableProgress) {
                     OutlinedButton(
                         onClick = { onPlayVod(item, true) },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, TiviMateDivider),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                            .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
                             .testTag("detail_restart_button"),
                     ) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -431,16 +439,16 @@ fun MediaDetailSheet(
                                 }
                                 Button(
                                     onClick = { onPlayEpisode(item, resumeEp) },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(4.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        containerColor = TiviMateFocusAccent,
+                                        contentColor = Color.White,
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(52.dp)
+                                        .height(50.dp)
                                         .focusRequester(primaryActionFocusRequester)
-                                        .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
+                                        .tvFocusHighlight(shape = RoundedCornerShape(4.dp))
                                         .testTag("detail_series_continue_button"),
                                 ) {
                                     Icon(
@@ -462,20 +470,43 @@ fun MediaDetailSheet(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(seasonKeys, key = { it }) { season ->
                                         val selected = season == selectedSeason
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = { selectedSeason = season },
-                                            label = { Text("Sezon $season") },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            ),
-                                        )
+                                        var chipFocused by remember { mutableStateOf(false) }
+                                        val chipBg = when {
+                                            chipFocused -> TiviMateHighlightBar
+                                            selected -> TiviMateFocusFill
+                                            else -> TiviMateRowBg
+                                        }
+                                        val chipFg = when {
+                                            chipFocused -> TiviMateHighlightContent
+                                            selected -> Color.White
+                                            else -> Color(0xFFB5C7DC)
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .height(40.dp)
+                                                .onFocusChanged { state ->
+                                                    val next = state.isFocused || state.hasFocus
+                                                    if (chipFocused != next) chipFocused = next
+                                                }
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(chipBg)
+                                                .clickable { selectedSeason = season }
+                                                .padding(horizontal = 14.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "Sezon $season",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (chipFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = chipFg,
+                                            )
+                                        }
                                     }
                                 }
                             }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 episodes.forEach { ep ->
                                     EpisodeRowCard(
                                         episode = ep,
@@ -513,22 +544,25 @@ private fun EpisodeRowCard(
     val isWatched = watchedProgress?.isWatched == true
     val hasPartial = watchedProgress?.hasResumableProgress == true
     val progressFrac = watchedProgress?.progressFraction ?: 0f
+    var isFocused by remember { mutableStateOf(false) }
 
-    Surface(
+    val bgColor = if (isFocused) TiviMateHighlightBar else Color.Transparent
+    val primaryInk = if (isFocused) TiviMateHighlightContent else Color(0xFFEBF2F9)
+    val secondaryInk = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.72f) else Color(0xFF7D92A8)
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(shape = RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .background(bgColor)
             .clickable(onClick = onClick)
             .testTag("episode_card_${episode.id}"),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            1.dp,
-            if (isWatched) SignalTealHighlight.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
-        ),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -536,16 +570,18 @@ private fun EpisodeRowCard(
                 PosterThumbnail(
                     title = "B${episode.episodeNumber}",
                     posterUrl = episode.coverUrl.ifBlank { fallbackPoster },
-                    cornerRadius = 10.dp,
+                    cornerRadius = 4.dp,
                     modifier = Modifier
                         .width(72.dp)
-                        .height(50.dp),
+                        .height(48.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "S${episode.seasonNumber}B${episode.episodeNumber} • ${episode.title}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = primaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -559,8 +595,11 @@ private fun EpisodeRowCard(
                         } else if (hasPartial && watchedProgress != null) {
                             Text(
                                 text = FormatUtils.formatDuration(watchedProgress.positionMs),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = SignalTealSoft,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
                             )
                         }
                         if (episode.rating.isNotBlank()) {
@@ -570,7 +609,7 @@ private fun EpisodeRowCard(
                             Text(
                                 text = episode.durationText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = secondaryInk,
                             )
                         }
                     }
@@ -578,7 +617,7 @@ private fun EpisodeRowCard(
                         Text(
                             text = episode.plot,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = secondaryInk,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 2.dp),
@@ -588,8 +627,8 @@ private fun EpisodeRowCard(
                 Icon(
                     imageVector = if (isWatched) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(if (isWatched) R.string.watched_badge else R.string.watch_now),
-                    tint = if (isWatched) SignalTealHighlight else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
+                    tint = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                    modifier = Modifier.size(22.dp),
                 )
             }
             if (progressFrac > 0f) {
@@ -598,13 +637,15 @@ private fun EpisodeRowCard(
                     progress = { progressFrac },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.5.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = SignalTealHighlight,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    strokeCap = StrokeCap.Round,
+                        .height(3.dp),
+                    color = if (isFocused) TiviMateHighlightContent else TiviMateFocusAccent,
+                    trackColor = if (isFocused) TiviMateHighlightContent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.14f),
+                    strokeCap = StrokeCap.Butt,
                 )
             }
+        }
+        if (!isFocused) {
+            HorizontalDivider(color = TiviMateDivider.copy(alpha = 0.6f), thickness = 0.75.dp)
         }
     }
 }

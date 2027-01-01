@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -97,12 +99,15 @@ import com.example.ui.components.LiveChannelGridCard
 import com.example.ui.components.LocalNavigationRailFocusRequester
 import com.example.ui.components.PosterMediaCard
 import com.example.ui.components.SteadyListBringIntoViewSpec
+import com.example.ui.components.TiviMateTopHeaderBar
 import com.example.ui.components.TopPlaylistsButton
 import com.example.ui.components.TopProfileAvatarButton
 import com.example.ui.components.rememberIsTelevision
 import com.example.ui.components.verticalViewportEdgeEffect
 import com.example.ui.state.BrowseScrollState
 import com.example.ui.state.CategoryScrollAnchor
+import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMatePanelBg
 
 private const val BROWSE_PAGE_SIZE = 120
 private const val BROWSE_ALL_ID = "__ALL__"
@@ -475,9 +480,8 @@ fun CatalogBrowseScreen(
     ) {
         val isCompactLandscape = !isTv && maxWidth >= 520.dp && maxHeight < 500.dp
         val isSplitPane = isTv || maxWidth >= 660.dp || isCompactLandscape
-        val posterCols = if (maxWidth >= 1040.dp) 4 else if (isSplitPane) 3 else 2
-        val liveCols = if (maxWidth >= 1040.dp) 3 else if (isCompactLandscape && maxWidth >= 780.dp) 3 else 2
-        val horizontalPad = if (isCompactLandscape) 10.dp else if (isSplitPane) 20.dp else 16.dp
+        val posterCols = if (maxWidth >= 1040.dp) 5 else if (isSplitPane) 4 else 2
+        val liveCols = 1
 
         if (!isSplitPane && selectedCategoryKey != null) {
             BackHandler {
@@ -486,105 +490,47 @@ fun CatalogBrowseScreen(
         }
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = horizontalPad),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            // Top Header: Hidden on TV while the inline Live TV showcase occupies the top band so categories & channels have full room
+            // TiviMate v5.x sleek flat top header bar with live clock on TV/Wide screens
             if (!(isTv && hasInlineMiniPlayer)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        top = if (isCompactLandscape) 6.dp else 14.dp,
-                        bottom = if (isCompactLandscape) 6.dp else 10.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 0.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = if (isCompactLandscape) Modifier else Modifier.weight(1f),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp),
-                        color = Color(0xFF0B1014),
-                        shadowElevation = 5.dp,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_ekotv_logo_3d_1798446801440),
-                            contentDescription = stringResource(R.string.cd_app_logo),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(if (isCompactLandscape) 30.dp else 38.dp)
-                                .clip(RoundedCornerShape(if (isCompactLandscape) 9.dp else 11.dp)),
-                        )
-                    }
-                    Spacer(Modifier.width(if (isCompactLandscape) 8.dp else 10.dp))
-                    Column {
-                        Text(
-                            text = screenTitle,
-                            style = if (isCompactLandscape) {
-                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            } else {
-                                MaterialTheme.typography.headlineMedium
-                            },
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (totalSectionCount > 0 && !isCompactLandscape) {
-                            Text(
-                                text = "$totalSectionCount içerik • ${sectionCategories.size} kategori",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-
-                if (isCompactLandscape) {
-                    Spacer(Modifier.weight(1f))
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val firstXtream = xtreamPlaylists.firstOrNull()
-                    if (firstXtream != null) {
-                        if (firstXtream.id in catalogLoadingIds) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .padding(horizontal = 10.dp)
-                                    .size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.secondary,
-                            )
-                        } else {
-                            IconButton(
-                                onClick = { onRefreshXtream(firstXtream) },
-                                modifier = Modifier.testTag("browse_refresh_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(R.string.refresh_playlist),
-                                    tint = MaterialTheme.colorScheme.secondary,
+                val subtitleText = if (totalSectionCount > 0 && !isCompactLandscape) {
+                    "$totalSectionCount içerik • ${sectionCategories.size} kategori"
+                } else null
+                TiviMateTopHeaderBar(
+                    title = screenTitle,
+                    subtitle = subtitleText,
+                    userDisplayName = userDisplayName,
+                    userPhotoUrl = userPhotoUrl,
+                    onOpenPlaylists = onOpenPlaylists,
+                    onOpenProfile = onOpenProfile,
+                    compact = isCompactLandscape,
+                    trailingActions = {
+                        val firstXtream = xtreamPlaylists.firstOrNull()
+                        if (firstXtream != null) {
+                            if (firstXtream.id in catalogLoadingIds) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp)
+                                        .size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
+                            } else {
+                                IconButton(
+                                    onClick = { onRefreshXtream(firstXtream) },
+                                    modifier = Modifier.testTag("browse_refresh_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.refresh_playlist),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
-                    }
-                    TopPlaylistsButton(onClick = onOpenPlaylists)
-                    Spacer(Modifier.width(4.dp))
-                    TopProfileAvatarButton(
-                        displayName = userDisplayName,
-                        photoUrl = userPhotoUrl,
-                        onClick = onOpenProfile,
-                    )
-                }
-            }
+                    },
+                )
             }
 
             if (isSyncingAny) {
@@ -909,7 +855,8 @@ fun CatalogBrowseScreen(
                         }
                 }
 
-                val edgeFadeBg = MaterialTheme.colorScheme.background
+                val edgeFadeBg = TiviMatePanelBg
+                val rightEdgeFadeBg = MaterialTheme.colorScheme.background
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides null,
                     LocalBringIntoViewSpec provides SteadyListBringIntoViewSpec,
@@ -918,23 +865,23 @@ fun CatalogBrowseScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 16.dp),
                 ) {
                     val navRailFocusRequester = LocalNavigationRailFocusRequester.current
-                    // LEFT PANE: Sleek vertical single-column category list with soft top/bottom edge fades
+                    // LEFT PANE: TiviMate v5.x recessed matte dark Groups column
                     Box(
                         modifier = Modifier
-                            .width(if (isCompactLandscape) 172.dp else 256.dp)
-                            .fillMaxHeight(),
+                            .width(if (isCompactLandscape) 176.dp else 238.dp)
+                            .fillMaxHeight()
+                            .background(TiviMatePanelBg),
                     ) {
                         LazyColumn(
                             state = splitCategoryListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                top = 12.dp,
+                                top = 8.dp,
                                 bottom = if (isCompactLandscape) 24.dp else 44.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             item(key = "split_cat_all") {
                                 val isAllSelected = focusedCategoryKey == null || focusedCategoryKey == BROWSE_ALL_ID
@@ -1074,11 +1021,12 @@ fun CatalogBrowseScreen(
                     }
 
                     VerticalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        color = TiviMateDivider,
+                        thickness = 1.dp,
                         modifier = Modifier.fillMaxHeight(),
                     )
 
-                    // RIGHT PANE: Category Header + Side-by-side grid items
+                    // RIGHT PANE: TiviMate v5.x Live Channel List (1-col numbered) or VOD Poster Grid
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1088,35 +1036,52 @@ fun CatalogBrowseScreen(
                         state = splitGridListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = 12.dp,
+                            start = if (showPosterGrid) (if (isCompactLandscape) 12.dp else 18.dp) else 4.dp,
+                            end = if (showPosterGrid) (if (isCompactLandscape) 12.dp else 18.dp) else 4.dp,
+                            top = if (showPosterGrid) 12.dp else 6.dp,
                             bottom = if (isCompactLandscape) 24.dp else 48.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(
+                            if (showPosterGrid) (if (isCompactLandscape) 10.dp else 16.dp) else 1.dp
+                        ),
                     ) {
                         item(key = "split_search_and_header") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = if (showPosterGrid) 0.dp else 10.dp,
+                                        vertical = 4.dp,
+                                    ),
                             ) {
-                                Text(
-                                    text = activeCatName,
-                                    style = if (isCompactLandscape) {
-                                        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    } else {
-                                        MaterialTheme.typography.titleMedium
-                                    },
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "$filteredTotalCount içerik",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = activeCatName,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "$filteredTotalCount",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (!showPosterGrid) {
+                                    Spacer(Modifier.height(6.dp))
+                                    HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
+                                }
                             }
                         }
 
@@ -1126,12 +1091,12 @@ fun CatalogBrowseScreen(
                                     text = "Bu kategoride içerik bulunamadı.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 24.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 24.dp),
                                 )
                             }
                         } else {
                             val rows = displayed.chunked(cols)
-                            items(rows, key = { row -> GRID_KEY_PREFIX + row.first().id }) { rowItems ->
+                            itemsIndexed(rows, key = { _, row -> GRID_KEY_PREFIX + row.first().id }) { rowIndex, rowItems ->
                                 val rowKey = GRID_KEY_PREFIX + rowItems.first().id
                                 Row(
                                     modifier = Modifier
@@ -1140,7 +1105,7 @@ fun CatalogBrowseScreen(
                                             listState = splitGridListState,
                                             itemKey = rowKey,
                                         ),
-                                    horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 14.dp),
                                 ) {
                                     rowItems.forEachIndexed { colIndex, item ->
                                         val handleSelect = {
@@ -1217,6 +1182,8 @@ fun CatalogBrowseScreen(
                                                 onToggleFavorite = { onToggleFavorite(item) },
                                                 compact = isCompactLandscape,
                                                 cardFocusModifier = cardFocusMod,
+                                                channelNumber = rowIndex * cols + colIndex + 1,
+                                                isPlaying = activePlayingChannelId != null && item.id == activePlayingChannelId,
                                                 modifier = Modifier.weight(1f),
                                             )
                                         }
@@ -1232,9 +1199,10 @@ fun CatalogBrowseScreen(
                             item(key = "split_load_more") {
                                 OutlinedButton(
                                     onClick = { visibleLimit += BROWSE_PAGE_SIZE },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(4.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(horizontal = if (showPosterGrid) 0.dp else 10.dp, vertical = 8.dp)
                                         .height(48.dp),
                                 ) {
                                     Text("Daha fazla göster (${filteredTotalCount - displayed.size} kaldı)")
@@ -1245,16 +1213,16 @@ fun CatalogBrowseScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(14.dp)
+                                .height(10.dp)
                                 .align(Alignment.TopCenter)
-                                .background(Brush.verticalGradient(listOf(edgeFadeBg, Color.Transparent))),
+                                .background(Brush.verticalGradient(listOf(rightEdgeFadeBg, Color.Transparent))),
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(22.dp)
+                                .height(18.dp)
                                 .align(Alignment.BottomCenter)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, edgeFadeBg))),
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, rightEdgeFadeBg))),
                         )
                     }
                 }
@@ -1374,8 +1342,8 @@ fun CatalogBrowseScreen(
                             LazyColumn(
                                 state = phoneCategoryListState,
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(top = 10.dp, bottom = 104.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 104.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                         if (playlists.size > 1) {
                             item(key = "playlist_filter_row") {
@@ -1464,8 +1432,13 @@ fun CatalogBrowseScreen(
                             .weight(1f)
                             .fillMaxWidth()
                             .widthIn(max = 680.dp),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(
+                            start = if (showPosterGrid) 14.dp else 6.dp,
+                            end = if (showPosterGrid) 14.dp else 6.dp,
+                            top = 4.dp,
+                            bottom = 104.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(if (showPosterGrid) 12.dp else 1.dp),
                     ) {
                         if (playlists.size > 1) {
                             item(key = "playlist_filter_row") {
