@@ -353,6 +353,10 @@ data class SeriesDetailInfo(
     val releaseYear: String,
     val coverUrl: String,
     val seasons: Map<Int, List<SeriesEpisode>>,
+    val backdropUrl: String = "",
+    val genre: String = "",
+    val cast: String = "",
+    val director: String = "",
 )
 
 data class VodDetailInfo(
@@ -362,6 +366,23 @@ data class VodDetailInfo(
     val coverUrl: String,
     val durationText: String,
     val genre: String,
+    val backdropUrl: String = "",
+    val cast: String = "",
+    val director: String = "",
+)
+
+data class BrowseMediaPreview(
+    val itemId: String,
+    val title: String,
+    val plot: String = "",
+    val rating: String = "",
+    val releaseYear: String = "",
+    val durationText: String = "",
+    val genre: String = "",
+    val cast: String = "",
+    val director: String = "",
+    val backdropUrl: String = "",
+    val posterUrl: String = "",
 )
 
 sealed interface UiState<out T> {

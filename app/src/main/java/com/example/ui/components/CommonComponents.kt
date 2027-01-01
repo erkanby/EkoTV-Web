@@ -584,9 +584,11 @@ fun PosterMediaCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    onFocused: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
 ) {
-    val posterShape = RoundedCornerShape(4.dp)
+    val posterShape = RoundedCornerShape(8.dp)
+    val latestOnFocused by rememberUpdatedState(onFocused)
     val favoriteMenuRequester = LocalFavoriteMenuRequester.current
     val resolvedLongClick: () -> Unit = {
         if (onLongClick != null) {
@@ -599,7 +601,7 @@ fun PosterMediaCard(
     }
     var isFocused by remember { mutableStateOf(false) }
     val focusScale by animateFloatAsState(
-        targetValue = if (isFocused) 1.042f else 1f,
+        targetValue = if (isFocused) 1.045f else 1f,
         animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing),
         label = "poster_focus_scale",
     )
@@ -609,6 +611,9 @@ fun PosterMediaCard(
             .onFocusChanged { state ->
                 val next = state.isFocused || state.hasFocus
                 if (isFocused != next) isFocused = next
+                if (state.isFocused) {
+                    latestOnFocused?.invoke()
+                }
             }
             .then(cardFocusModifier)
             .tvAwareClickable(
@@ -617,7 +622,7 @@ fun PosterMediaCard(
             )
             .testTag("poster_card_${channel.id}"),
     ) {
-        // Clean borderless TiviMate v5.x 2:3 VOD poster artwork — GPU-only scale & focus frame (zero relayout!)
+        // Authentic TiviMate v5.x 2:3 VOD poster artwork — GPU-only scale & crisp white focus outline
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -625,7 +630,7 @@ fun PosterMediaCard(
                 .graphicsLayer {
                     scaleX = focusScale
                     scaleY = focusScale
-                    shadowElevation = if (isFocused) 10.dp.toPx() else 0f
+                    shadowElevation = if (isFocused) 12.dp.toPx() else 0f
                     shape = posterShape
                     clip = false
                 }
@@ -652,25 +657,41 @@ fun PosterMediaCard(
             PosterThumbnail(
                 title = channel.title,
                 posterUrl = channel.logoUrl,
-                cornerRadius = 4.dp,
+                cornerRadius = 8.dp,
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Minimal IMDb rating chip (top-right, only if present)
+            // Authentic TiviMate bottom-left dark rounded score badge (e.g. 7.1, 6.8, 7.2)
             if (channel.hasValidRating) {
-                ImdbRatingBadge(
-                    rating = channel.rating,
-                    compact = true,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp),
-                )
+                val scoreVal = channel.rating.replace(',', '.').toDoubleOrNull()
+                if (scoreVal != null && scoreVal > 0.0) {
+                    val formatted = String.format(java.util.Locale.US, "%.1f", scoreVal.coerceIn(0.0, 10.0))
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xD90E141D))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = formatted,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
 
             // Minimal watched tick indicator (top-left, only if watched)
             if (channel.isWatched) {
                 Surface(
-                    shape = RoundedCornerShape(3.dp),
+                    shape = RoundedCornerShape(4.dp),
                     color = Color(0xD90E1520),
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -687,7 +708,7 @@ fun PosterMediaCard(
                 }
             }
 
-            // Razor-thin TiviMate azure watch progress bar flush along bottom edge
+            // Razor-thin TiviMate sky-cyan watch progress bar flush along bottom edge
             if (channel.progressFraction > 0f && !channel.isWatched) {
                 Box(
                     modifier = Modifier
@@ -706,31 +727,19 @@ fun PosterMediaCard(
             }
         }
 
-        // Clean TiviMate v5.x title & year BELOW the poster (constant FontWeight -> zero text relayout!)
+        // Authentic TiviMate single-line crisp white title cleanly below the poster
         Spacer(Modifier.height(6.dp))
         Text(
             text = channel.title,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontSize = 12.5.sp,
-                lineHeight = 16.sp,
+                lineHeight = 15.sp,
                 fontWeight = FontWeight.Medium,
             ),
-            color = if (isFocused) Color.White else Color(0xFFD2DCE8),
-            maxLines = 2,
+            color = if (isFocused) Color.White else Color(0xFFDCE4EE),
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (channel.releaseYear.isNotBlank()) {
-            Text(
-                text = channel.releaseYear,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = if (isFocused) Color(0xFFB5C7DC) else Color(0xFF7489A0),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -1054,7 +1063,7 @@ fun CategoryRowCard(
     onFocused: (() -> Unit)? = null,
     cardFocusModifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(8.dp)
     val latestOnFocused by rememberUpdatedState(onFocused)
     var isFocused by remember { mutableStateOf(false) }
 
@@ -1066,18 +1075,18 @@ fun CategoryRowCard(
     val textColor = when {
         isFocused -> TiviMateHighlightContent
         highlighted -> Color.White
-        else -> Color(0xFFB7C7D8)
+        else -> Color(0xFFE3EAF2)
     }
     val countColor = when {
-        isFocused -> TiviMateHighlightContent.copy(alpha = 0.72f)
-        highlighted -> Color(0xFF7EC4FF)
-        else -> Color(0xFF6B8098)
+        isFocused -> TiviMateHighlightContent.copy(alpha = 0.78f)
+        highlighted -> Color(0xFFD0DCEB)
+        else -> Color(0xFFB5C3D4)
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 6.dp)
             .onFocusChanged { state ->
                 val focusedNow = state.isFocused || state.hasFocus
                 if (isFocused != focusedNow) {
@@ -1108,25 +1117,16 @@ fun CategoryRowCard(
             .then(cardFocusModifier)
             .clickable(onClick = onClick)
             .padding(
-                start = 0.dp,
-                end = if (compact) 10.dp else 12.dp,
-                top = if (compact) 9.dp else 11.dp,
-                bottom = if (compact) 9.dp else 11.dp,
+                horizontal = if (compact) 10.dp else 12.dp,
+                vertical = if (compact) 9.dp else 10.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(20.dp)
-                .background(if (highlighted && !isFocused) TiviMateFocusAccent else Color.Transparent),
-        )
-        Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
         Text(
             text = name,
             style = (if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium).copy(
-                fontSize = if (compact) 13.sp else 14.sp,
-                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = if (compact) 13.sp else 14.5.sp,
+                fontWeight = FontWeight.Medium,
             ),
             color = textColor,
             maxLines = 1,
@@ -1137,7 +1137,7 @@ fun CategoryRowCard(
         Text(
             text = count.toString(),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum",
             ),
@@ -1237,23 +1237,22 @@ fun LiveChannelGridCard(
                 )
             }
 
-            // Crisp TiviMate rectangular matte channel logo tile (Fit so broadcast logos never clip)
+            // Authentic TiviMate crisp white rounded-square logo tile so broadcast channel logos pop cleanly
             val context = LocalContext.current
             val logoReq = remember(context, channel.logoUrl) {
                 if (channel.logoUrl.isBlank()) null else {
                     ImageRequest.Builder(context)
                         .data(channel.logoUrl)
-                        .size(128, 84)
+                        .size(120, 120)
                         .crossfade(false)
                         .build()
                 }
             }
             Box(
                 modifier = Modifier
-                    .width(if (compact) 46.dp else 54.dp)
-                    .height(if (compact) 30.dp else 36.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isFocused) Color(0xFF162230) else TiviMateRowBg),
+                    .size(if (compact) 30.dp else 36.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White),
                 contentAlignment = Alignment.Center,
             ) {
                 if (logoReq != null) {
@@ -1269,7 +1268,7 @@ fun LiveChannelGridCard(
                     Text(
                         text = FormatUtils.initials(channel.title),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFBDD0E4),
+                        color = Color(0xFF1A2433),
                         maxLines = 1,
                     )
                 }

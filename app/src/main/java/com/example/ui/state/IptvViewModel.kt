@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActiveCatchUpPlayback
+import com.example.data.BrowseMediaPreview
 import com.example.data.ChannelItem
 import com.example.data.EpgProgram
 import com.example.data.IptvRepository
@@ -22,6 +23,10 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -498,8 +503,156 @@ class IptvViewModel(
     private val _vodDetailInfo = MutableStateFlow<VodDetailInfo?>(null)
     val vodDetailInfo: StateFlow<VodDetailInfo?> = _vodDetailInfo.asStateFlow()
 
+    // Cached VOD / Series Hero Preview for TiviMate Movies/Series top backdrop pane
+    private val browsePreviewCache = LinkedHashMap<String, BrowseMediaPreview>(96, 0.75f, true)
+    private var browsePreviewJob: Job? = null
+    private val _browsePreviewDetail = MutableStateFlow<BrowseMediaPreview?>(null)
+    val browsePreviewDetail: StateFlow<BrowseMediaPreview?> = _browsePreviewDetail.asStateFlow()
+
+    // Cached Live TV EPG map (channelId -> programs) for TiviMate Live TV EPG Grid
+    private val _browseEpgMap = MutableStateFlow<Map<String, List<EpgProgram>>>(emptyMap())
+    val browseEpgMap: StateFlow<Map<String, List<EpgProgram>>> = _browseEpgMap.asStateFlow()
+    private val inFlightBrowseEpgKeys = mutableSetOf<String>()
+    private var browseEpgBatchJob: Job? = null
+
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
+
+    fun requestBrowsePreview(item: ChannelItem?) {
+        browsePreviewJob?.cancel()
+        if (item == null || item.parsedType == StreamContentType.LIVE) {
+            return
+        }
+        val cached = browsePreviewCache[item.id]
+        if (cached != null) {
+            _browsePreviewDetail.value = cached
+            return
+        }
+        val basePreview = BrowseMediaPreview(
+            itemId = item.id,
+            title = item.title,
+            plot = item.plot,
+            rating = item.rating,
+            releaseYear = item.releaseYear,
+            genre = item.groupName,
+            posterUrl = item.logoUrl,
+        )
+        _browsePreviewDetail.value = basePreview
+
+        val playlists = (playlistsState.value as? UiState.Success)?.data.orEmpty()
+        val owningPlaylist = playlists.firstOrNull { it.id == item.playlistId }
+        if (owningPlaylist == null || !owningPlaylist.isXtream || item.externalId.isBlank()) {
+            return
+        }
+
+        browsePreviewJob = viewModelScope.launch {
+            delay(280L)
+            val fetched = if (item.parsedType == StreamContentType.SERIES) {
+                repository.fetchSeriesDetail(owningPlaylist, item.externalId).getOrNull()?.let { d ->
+                    BrowseMediaPreview(
+                        itemId = item.id,
+                        title = item.title,
+                        plot = d.plot.ifBlank { item.plot },
+                        rating = d.rating.ifBlank { item.rating },
+                        releaseYear = d.releaseYear.ifBlank { item.releaseYear },
+                        genre = d.genre.ifBlank { item.groupName },
+                        cast = d.cast,
+                        director = d.director,
+                        backdropUrl = d.backdropUrl.ifBlank { d.coverUrl.ifBlank { item.logoUrl } },
+                        posterUrl = d.coverUrl.ifBlank { item.logoUrl },
+                    )
+                }
+            } else {
+                repository.fetchVodDetail(owningPlaylist, item.externalId).getOrNull()?.let { d ->
+                    BrowseMediaPreview(
+                        itemId = item.id,
+                        title = item.title,
+                        plot = d.plot.ifBlank { item.plot },
+                        rating = d.rating.ifBlank { item.rating },
+                        releaseYear = d.releaseYear.ifBlank { item.releaseYear },
+                        durationText = d.durationText,
+                        genre = d.genre.ifBlank { item.groupName },
+                        cast = d.cast,
+                        director = d.director,
+                        backdropUrl = d.backdropUrl.ifBlank { d.coverUrl.ifBlank { item.logoUrl } },
+                        posterUrl = d.coverUrl.ifBlank { item.logoUrl },
+                    )
+                }
+            }
+            if (fetched != null) {
+                if (browsePreviewCache.size >= 120) {
+                    val eldest = browsePreviewCache.entries.firstOrNull()?.key
+                    if (eldest != null) browsePreviewCache.remove(eldest)
+                }
+                browsePreviewCache[item.id] = fetched
+                if (_browsePreviewDetail.value?.itemId == item.id) {
+                    _browsePreviewDetail.value = fetched
+                }
+            }
+        }
+    }
+
+    fun requestBrowseEpgBatch(channels: List<ChannelItem>) {
+        if (channels.isEmpty()) return
+        val playlists = (playlistsState.value as? UiState.Success)?.data.orEmpty()
+        if (playlists.isEmpty()) return
+        val playlistById = playlists.associateBy { it.id }
+        val now = System.currentTimeMillis()
+
+        val immediateUpdates = mutableMapOf<String, List<EpgProgram>>()
+        val toFetch = mutableListOf<Triple<ChannelItem, Playlist, String>>()
+
+        for (ch in channels.take(14)) {
+            if (ch.parsedType != StreamContentType.LIVE) continue
+            val pl = playlistById[ch.playlistId]?.takeIf { it.isXtream } ?: continue
+            val streamId = resolveLiveStreamId(ch)
+            if (streamId.isBlank()) continue
+            val cacheKey = "${pl.id}_$streamId"
+            val cached = epgCache[cacheKey]
+            if (cached != null && now - cached.first < EPG_CACHE_TTL_MS) {
+                if (_browseEpgMap.value[ch.id] !== cached.second) {
+                    immediateUpdates[ch.id] = cached.second
+                }
+            } else if (cacheKey !in inFlightBrowseEpgKeys) {
+                toFetch.add(Triple(ch, pl, streamId))
+            }
+        }
+
+        if (immediateUpdates.isNotEmpty()) {
+            _browseEpgMap.update { it + immediateUpdates }
+        }
+        if (toFetch.isEmpty()) return
+
+        browseEpgBatchJob?.cancel()
+        browseEpgBatchJob = viewModelScope.launch {
+            delay(180L)
+            toFetch.chunked(4).forEach { chunk ->
+                val batchResults = coroutineScope {
+                    chunk.map { (ch, pl, streamId) ->
+                        val cacheKey = "${pl.id}_$streamId"
+                        inFlightBrowseEpgKeys.add(cacheKey)
+                        async {
+                            try {
+                                val res = repository.fetchChannelEpg(pl, streamId)
+                                val list = res.getOrNull().orEmpty()
+                                epgCache[cacheKey] = System.currentTimeMillis() to list
+                                ch.id to list
+                            } finally {
+                                inFlightBrowseEpgKeys.remove(cacheKey)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                if (batchResults.isNotEmpty()) {
+                    _browseEpgMap.update { current ->
+                        val next = current.toMutableMap()
+                        batchResults.forEach { (id, programs) -> next[id] = programs }
+                        next
+                    }
+                }
+            }
+        }
+    }
 
     private fun syncXtreamCatalogsFor(playlists: List<Playlist>) {
         val activeIds = playlists.map { it.id }.toSet()

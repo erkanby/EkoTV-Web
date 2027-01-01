@@ -68,6 +68,38 @@ object FormatUtils {
         }
     }
 
+    fun formatTiviMateDateTime(timestampMs: Long): String {
+        val raw = SimpleDateFormat("d MMMM EEE HH:mm", trLocale).format(Date(timestampMs))
+        return raw.replace(".", "")
+    }
+
+    fun formatDurationHumanTr(rawDuration: String): String {
+        val trimmed = rawDuration.trim()
+        if (trimmed.isBlank()) return ""
+        val hms = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?$""").matchEntire(trimmed)
+        if (hms != null) {
+            val h = hms.groupValues[1].toIntOrNull() ?: 0
+            val m = hms.groupValues[2].toIntOrNull() ?: 0
+            return when {
+                h > 0 && m > 0 -> "${h}sa ${m}dk"
+                h > 0 -> "${h}sa"
+                m > 0 -> "${m}dk"
+                else -> trimmed
+            }
+        }
+        val onlyMinutes = trimmed.toIntOrNull()
+        if (onlyMinutes != null && onlyMinutes > 0) {
+            val h = onlyMinutes / 60
+            val m = onlyMinutes % 60
+            return when {
+                h > 0 && m > 0 -> "${h}sa ${m}dk"
+                h > 0 -> "${h}sa"
+                else -> "${m}dk"
+            }
+        }
+        return trimmed
+    }
+
     fun initials(title: String): String {
         val words = title.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         return when {

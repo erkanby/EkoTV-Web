@@ -84,8 +84,29 @@ internal fun DockedInlineMiniPlayer(
     hasError: Boolean,
     isCompactLandscape: Boolean,
     onExpand: () -> Unit,
+    videoOnly: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (videoOnly) {
+        val shape = RoundedCornerShape(10.dp)
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(Color.Black)
+                .tvFocusHighlight(shape = shape, focusedScale = 1.02f)
+                .clickable(onClick = onExpand)
+                .testTag("docked_mini_player"),
+        ) {
+            InlineLiveVideoSurface(exoPlayer = exoPlayer)
+            InlineLiveFeedbackOverlay(
+                isBuffering = isBuffering,
+                hasError = hasError,
+            )
+        }
+        return
+    }
+
     val isTv = rememberIsTelevision()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 

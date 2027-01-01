@@ -54,6 +54,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,7 +85,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.BrowseMediaPreview
 import com.example.data.ChannelItem
+import com.example.data.EpgProgram
 import com.example.data.M3uParser
 import com.example.data.ParsedChannel
 import com.example.data.PlaybackSyncState
@@ -141,6 +144,12 @@ fun CatalogBrowseScreen(
     isOverlayOpen: Boolean = false,
     hasInlineMiniPlayer: Boolean = false,
     activePlayingChannelId: String? = null,
+    browsePreviewDetail: BrowseMediaPreview? = null,
+    onRequestBrowsePreview: (ChannelItem?) -> Unit = {},
+    browseEpgMap: Map<String, List<EpgProgram>> = emptyMap(),
+    onRequestEpgBatch: (List<ChannelItem>) -> Unit = {},
+    activePlayerEpgState: UiState<List<EpgProgram>>? = null,
+    embeddedLiveVideoPreview: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isTv = rememberIsTelevision()
@@ -481,7 +490,7 @@ fun CatalogBrowseScreen(
     ) {
         val isCompactLandscape = !isTv && maxWidth >= 520.dp && maxHeight < 500.dp
         val isSplitPane = isTv || maxWidth >= 660.dp || isCompactLandscape
-        val posterCols = if (maxWidth >= 1040.dp) 5 else if (isSplitPane) 4 else 2
+        val posterCols = if (maxWidth >= 820.dp) 5 else if (isSplitPane) 4 else 2
         val liveCols = 1
 
         if (!isSplitPane && selectedCategoryKey != null) {
@@ -493,8 +502,9 @@ fun CatalogBrowseScreen(
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
-            // TiviMate v5.x sleek flat top header bar with live clock on TV/Wide screens
-            if (!(isTv && hasInlineMiniPlayer)) {
+            // TiviMate v5.x fills TV/wide split-pane edge-to-edge without an extra top header bar;
+            // portrait phone keeps the compact header with Playlists & Profile controls.
+            if (!isSplitPane) {
                 val subtitleText = if (totalSectionCount > 0 && !isCompactLandscape) {
                     "$totalSectionCount içerik • ${sectionCategories.size} kategori"
                 } else null
@@ -691,7 +701,7 @@ fun CatalogBrowseScreen(
                         if (targetRestoreItemId.isNotBlank()) {
                             val flatIdx = displayed.indexOfFirst { it.id == targetRestoreItemId }
                             if (flatIdx >= 0) {
-                                val targetRowIdx = flatIdx / cols.coerceAtLeast(1) + 1
+                                val targetRowIdx = flatIdx / cols.coerceAtLeast(1)
                                 val alreadyVisible = splitGridListState.layoutInfo.visibleItemsInfo.any {
                                     it.index == targetRowIdx
                                 }
@@ -880,11 +890,11 @@ fun CatalogBrowseScreen(
                         saved = saved,
                         displayed = displayed,
                         cols = cols,
-                        headerCount = 1, // split_search_and_header
+                        headerCount = 0,
                         isSplitPane = true,
                     )
                     if (targetPair != null) {
-                        val maxIdx = (displayed.chunked(cols).size + 1).coerceAtLeast(1)
+                        val maxIdx = displayed.chunked(cols).size.coerceAtLeast(1)
                         splitGridListState.scrollToItem(targetPair.first.coerceIn(0, maxIdx), targetPair.second)
                     } else {
                         splitGridListState.scrollToItem(0, 0)
@@ -963,7 +973,7 @@ fun CatalogBrowseScreen(
                                     onDispose { categoryFocusRequesters.remove("split_cat_all", rowRequester) }
                                 }
                                 CategoryRowCard(
-                                    name = "Tümü",
+                                    name = if (contentType == StreamContentType.LIVE) "Tüm kanallar" else "Tümü",
                                     count = totalSectionCount,
                                     highlighted = isAllSelected,
                                     onClick = { openCategoryAndFocusContent(BROWSE_ALL_ID) },
@@ -1092,199 +1102,238 @@ fun CatalogBrowseScreen(
                         )
                     }
 
-                    VerticalDivider(
-                        color = TiviMateDivider,
-                        thickness = 1.dp,
-                        modifier = Modifier.fillMaxHeight(),
-                    )
+                    // RIGHT PANE: Authentic TiviMate v5.x Live TV EPG Showcase OR Movies/Series Hero + 5-col Poster Grid
+                    var focusedItemId by remember(contentType, activeCatStorageKey) { mutableStateOf<String?>(null) }
+                    val focusedOrFirstItem = remember(focusedItemId, activePlayingChannelId, displayed, contentType) {
+                        displayed.firstOrNull { it.id == focusedItemId }
+                            ?: (if (contentType == StreamContentType.LIVE && !activePlayingChannelId.isNullOrBlank()) {
+                                displayed.firstOrNull { it.id == activePlayingChannelId }
+                            } else null)
+                            ?: displayed.firstOrNull()
+                    }
 
-                    // RIGHT PANE: TiviMate v5.x Live Channel List (1-col numbered) or VOD Poster Grid
-                    Box(
+                    // Fetch rich VOD/Series backdrop, cast, director & plot whenever focus settles
+                    LaunchedEffect(showPosterGrid, focusedOrFirstItem?.id) {
+                        if (showPosterGrid) {
+                            onRequestBrowsePreview(focusedOrFirstItem)
+                        }
+                    }
+
+                    // Live TV EPG clock + visible-window EPG batch loader
+                    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                    LaunchedEffect(showPosterGrid) {
+                        if (!showPosterGrid) {
+                            liveNowMs = System.currentTimeMillis()
+                            while (true) {
+                                delay(30_000L)
+                                liveNowMs = System.currentTimeMillis()
+                            }
+                        }
+                    }
+                    LaunchedEffect(showPosterGrid, displayed, splitGridListState) {
+                        if (showPosterGrid || displayed.isEmpty()) return@LaunchedEffect
+                        snapshotFlow { splitGridListState.firstVisibleItemIndex }
+                            .distinctUntilChanged()
+                            .collect { firstIdx ->
+                                val start = firstIdx.coerceIn(0, (displayed.size - 1).coerceAtLeast(0))
+                                val end = (start + 12).coerceAtMost(displayed.size)
+                                if (end > start) {
+                                    onRequestEpgBatch(displayed.subList(start, end))
+                                }
+                            }
+                    }
+
+                    val activePlayerPrograms = (activePlayerEpgState as? UiState.Success)?.data
+                    val resolveEpgFor: (ChannelItem) -> List<EpgProgram> = { ch ->
+                        if (activePlayingChannelId != null && ch.id == activePlayingChannelId && !activePlayerPrograms.isNullOrEmpty()) {
+                            activePlayerPrograms
+                        } else {
+                            browseEpgMap[ch.id].orEmpty()
+                        }
+                    }
+
+                    Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
                     ) {
-                    val splitRows = remember(displayed, cols) { displayed.chunked(cols) }
-                    LazyColumn(
-                        state = splitGridListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = if (showPosterGrid) (if (isCompactLandscape) 12.dp else 18.dp) else 4.dp,
-                            end = if (showPosterGrid) (if (isCompactLandscape) 12.dp else 18.dp) else 4.dp,
-                            top = if (showPosterGrid) 12.dp else 6.dp,
-                            bottom = if (isCompactLandscape) 24.dp else 48.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(
-                            if (showPosterGrid) (if (isCompactLandscape) 10.dp else 16.dp) else 1.dp
-                        ),
-                    ) {
-                        item(key = "split_search_and_header") {
-                            Column(
+                        if (showPosterGrid) {
+                            // Photo 4: TiviMate Movies/Series Hero Backdrop + Metadata + Category Breadcrumb
+                            TiviMateVodHeroBackdrop(
+                                item = focusedOrFirstItem,
+                                preview = browsePreviewDetail,
+                                categoryBreadcrumb = activeCatName,
+                                compact = isCompactLandscape,
+                            )
+                        } else {
+                            // Photos 1, 2, 3: TiviMate Live TV 16:9 Preview + Bordered Program Info + EPG Time Ruler
+                            val windowStartMs = remember(liveNowMs / 60_000L) {
+                                computeEpgWindowStartMs(liveNowMs)
+                            }
+                            TiviMateLiveTopShowcase(
+                                focusedChannel = focusedOrFirstItem,
+                                programs = focusedOrFirstItem?.let(resolveEpgFor).orEmpty(),
+                                categoryName = activeCatName,
+                                nowMs = liveNowMs,
+                                compact = isCompactLandscape,
+                                embeddedLiveVideoPreview = embeddedLiveVideoPreview,
+                                onPlayFocusedChannel = { focusedOrFirstItem?.let(onSelectChannel) },
+                            )
+                            TiviMateEpgTimeRuler(
+                                nowMs = liveNowMs,
+                                windowStartMs = windowStartMs,
+                                compact = isCompactLandscape,
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        ) {
+                            val splitRows = remember(displayed, cols) { displayed.chunked(cols) }
+                            val epgWindowStartMs = remember(liveNowMs / 60_000L) {
+                                computeEpgWindowStartMs(liveNowMs)
+                            }
+                            LazyColumn(
+                                state = splitGridListState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = if (showPosterGrid) (if (isCompactLandscape) 12.dp else 18.dp) else 0.dp,
+                                    end = if (showPosterGrid) (if (isCompactLandscape) 12.dp else 18.dp) else 0.dp,
+                                    top = if (showPosterGrid) 4.dp else 2.dp,
+                                    bottom = if (isCompactLandscape) 24.dp else 44.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    if (showPosterGrid) (if (isCompactLandscape) 10.dp else 14.dp) else 3.dp
+                                ),
+                            ) {
+                                if (displayed.isEmpty()) {
+                                    item(key = "split_no_matches") {
+                                        Text(
+                                            text = "Bu kategoride içerik bulunamadı.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                                        )
+                                    }
+                                } else {
+                                    itemsIndexed(splitRows, key = { _, row -> GRID_KEY_PREFIX + row.first().id }) { rowIndex, rowItems ->
+                                        val rowKey = GRID_KEY_PREFIX + rowItems.first().id
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .verticalViewportEdgeEffect(
+                                                    listState = splitGridListState,
+                                                    itemKey = rowKey,
+                                                ),
+                                            horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 12.dp),
+                                        ) {
+                                            rowItems.forEachIndexed { colIndex, item ->
+                                                val handleSelect = {
+                                                    lastSelectedItemId = item.id
+                                                    updateScrollState { state ->
+                                                        val anchor = CategoryScrollAnchor(
+                                                            anchorItemId = item.id,
+                                                            rawIndex = splitGridListState.firstVisibleItemIndex,
+                                                            rawOffset = splitGridListState.firstVisibleItemScrollOffset,
+                                                            cols = cols,
+                                                            isSplitPane = true,
+                                                        )
+                                                        state.copy(
+                                                            lastSelectedItemId = item.id,
+                                                            categoryPositions = state.categoryPositions + (activeCatStorageKey to anchor),
+                                                        )
+                                                    }
+                                                    onSelectChannel(item)
+                                                }
+                                                val itemRequester = remember(item.id) { FocusRequester() }
+                                                DisposableEffect(item.id, itemRequester) {
+                                                    itemFocusRequesters[item.id] = itemRequester
+                                                    onDispose { itemFocusRequesters.remove(item.id, itemRequester) }
+                                                }
+                                                val cardFocusMod = Modifier
+                                                    .focusRequester(itemRequester)
+                                                    .focusProperties {
+                                                        canFocus = !isOverlayOpen
+                                                        if (colIndex == 0) {
+                                                            val catReq = resolveVisibleCategoryRequester()
+                                                            if (catReq != null) {
+                                                                left = catReq
+                                                            }
+                                                        }
+                                                    }
+                                                    .onPreviewKeyEvent { event ->
+                                                        if (colIndex == 0 &&
+                                                            event.type == KeyEventType.KeyDown &&
+                                                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                                        ) {
+                                                            val catReq = resolveVisibleCategoryRequester()
+                                                            if (catReq != null) {
+                                                                runCatching { catReq.requestFocus() }.isSuccess
+                                                            } else {
+                                                                false
+                                                            }
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }
+                                                if (showPosterGrid) {
+                                                    PosterMediaCard(
+                                                        channel = item,
+                                                        onClick = handleSelect,
+                                                        onToggleFavorite = { onToggleFavorite(item) },
+                                                        onFocused = { focusedItemId = item.id },
+                                                        cardFocusModifier = cardFocusMod,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                } else {
+                                                    TiviMateLiveEpgRow(
+                                                        channel = item,
+                                                        channelNumber = rowIndex * cols + colIndex + 1,
+                                                        programs = resolveEpgFor(item),
+                                                        nowMs = liveNowMs,
+                                                        windowStartMs = epgWindowStartMs,
+                                                        isPlaying = activePlayingChannelId != null && item.id == activePlayingChannelId,
+                                                        compact = isCompactLandscape,
+                                                        onPlay = handleSelect,
+                                                        onToggleFavorite = { onToggleFavorite(item) },
+                                                        onFocused = { focusedItemId = item.id },
+                                                        cardFocusModifier = cardFocusMod,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+                                            repeat(cols - rowItems.size) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (filteredTotalCount > displayed.size) {
+                                    item(key = "split_load_more") {
+                                        OutlinedButton(
+                                            onClick = { visibleLimit += BROWSE_PAGE_SIZE },
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = if (showPosterGrid) 0.dp else 12.dp, vertical = 8.dp)
+                                                .height(48.dp),
+                                        ) {
+                                            Text("Daha fazla göster (${filteredTotalCount - displayed.size} kaldı)")
+                                        }
+                                    }
+                                }
+                            }
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(
-                                        horizontal = if (showPosterGrid) 0.dp else 10.dp,
-                                        vertical = 4.dp,
-                                    ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = activeCatName,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "$filteredTotalCount",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (!showPosterGrid) {
-                                    Spacer(Modifier.height(6.dp))
-                                    HorizontalDivider(color = TiviMateDivider, thickness = 1.dp)
-                                }
-                            }
+                                    .height(16.dp)
+                                    .align(Alignment.BottomCenter)
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, rightEdgeFadeBg))),
+                            )
                         }
-
-                        if (displayed.isEmpty()) {
-                            item(key = "split_no_matches") {
-                                Text(
-                                    text = "Bu kategoride içerik bulunamadı.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 24.dp),
-                                )
-                            }
-                        } else {
-                            itemsIndexed(splitRows, key = { _, row -> GRID_KEY_PREFIX + row.first().id }) { rowIndex, rowItems ->
-                                val rowKey = GRID_KEY_PREFIX + rowItems.first().id
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .verticalViewportEdgeEffect(
-                                            listState = splitGridListState,
-                                            itemKey = rowKey,
-                                        ),
-                                    horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 14.dp),
-                                ) {
-                                    rowItems.forEachIndexed { colIndex, item ->
-                                        val handleSelect = {
-                                            lastSelectedItemId = item.id
-                                            updateScrollState { state ->
-                                                val anchor = CategoryScrollAnchor(
-                                                    anchorItemId = item.id,
-                                                    rawIndex = splitGridListState.firstVisibleItemIndex,
-                                                    rawOffset = splitGridListState.firstVisibleItemScrollOffset,
-                                                    cols = cols,
-                                                    isSplitPane = true,
-                                                )
-                                                state.copy(
-                                                    lastSelectedItemId = item.id,
-                                                    categoryPositions = state.categoryPositions + (activeCatStorageKey to anchor),
-                                                )
-                                            }
-                                            onSelectChannel(item)
-                                        }
-                                        val itemRequester = remember(item.id) { FocusRequester() }
-                                        DisposableEffect(item.id, itemRequester) {
-                                            itemFocusRequesters[item.id] = itemRequester
-                                            onDispose { itemFocusRequesters.remove(item.id, itemRequester) }
-                                        }
-                                        val cardFocusMod = Modifier
-                                            .focusRequester(itemRequester)
-                                            .focusProperties {
-                                                canFocus = !isOverlayOpen
-                                                if (colIndex == 0) {
-                                                    val catReq = resolveVisibleCategoryRequester()
-                                                    if (catReq != null) {
-                                                        left = catReq
-                                                    }
-                                                }
-                                            }
-                                            .onPreviewKeyEvent { event ->
-                                                if (colIndex == 0 &&
-                                                    event.type == KeyEventType.KeyDown &&
-                                                    event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                                ) {
-                                                    val catReq = resolveVisibleCategoryRequester()
-                                                    if (catReq != null) {
-                                                        runCatching { catReq.requestFocus() }.isSuccess
-                                                    } else {
-                                                        false
-                                                    }
-                                                } else {
-                                                    false
-                                                }
-                                            }
-                                        if (showPosterGrid) {
-                                            PosterMediaCard(
-                                                channel = item,
-                                                onClick = handleSelect,
-                                                onToggleFavorite = { onToggleFavorite(item) },
-                                                cardFocusModifier = cardFocusMod,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        } else {
-                                            LiveChannelGridCard(
-                                                channel = item,
-                                                onPlay = handleSelect,
-                                                onToggleFavorite = { onToggleFavorite(item) },
-                                                compact = isCompactLandscape,
-                                                cardFocusModifier = cardFocusMod,
-                                                channelNumber = rowIndex * cols + colIndex + 1,
-                                                isPlaying = activePlayingChannelId != null && item.id == activePlayingChannelId,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-                                    }
-                                    repeat(cols - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-
-                        if (filteredTotalCount > displayed.size) {
-                            item(key = "split_load_more") {
-                                OutlinedButton(
-                                    onClick = { visibleLimit += BROWSE_PAGE_SIZE },
-                                    shape = RoundedCornerShape(4.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = if (showPosterGrid) 0.dp else 10.dp, vertical = 8.dp)
-                                        .height(48.dp),
-                                ) {
-                                    Text("Daha fazla göster (${filteredTotalCount - displayed.size} kaldı)")
-                                }
-                            }
-                        }
-                    }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .align(Alignment.TopCenter)
-                                .background(Brush.verticalGradient(listOf(rightEdgeFadeBg, Color.Transparent))),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(18.dp)
-                                .align(Alignment.BottomCenter)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, rightEdgeFadeBg))),
-                        )
                     }
                 }
                 }

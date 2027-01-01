@@ -658,6 +658,10 @@ object XtreamClient {
                 "",
             )
             val cover = sanitizeCoverUrl(info?.optString("cover", "").orEmpty())
+            val backdrop = sanitizeCoverUrl(extractBackdropUrl(info))
+            val genre = info?.optString("genre", "").orEmpty().trim()
+            val cast = info?.optString("cast", "").orEmpty().trim()
+            val director = info?.optString("director", "").orEmpty().trim()
             val seasonsMap = sortedMapOf<Int, MutableList<SeriesEpisode>>()
             val episodesObj = root.optJSONObject("episodes")
             if (episodesObj != null) {
@@ -707,6 +711,10 @@ object XtreamClient {
                     releaseYear = year,
                     coverUrl = cover,
                     seasons = seasonsMap,
+                    backdropUrl = backdrop,
+                    genre = genre,
+                    cast = cast,
+                    director = director,
                 )
             )
         } catch (_: Exception) {
@@ -733,8 +741,11 @@ object XtreamClient {
             val cover = sanitizeCoverUrl(
                 info?.optString("movie_image", info.optString("cover_big", "")).orEmpty()
             )
+            val backdrop = sanitizeCoverUrl(extractBackdropUrl(info))
             val duration = info?.optString("duration", "").orEmpty()
-            val genre = info?.optString("genre", "").orEmpty()
+            val genre = info?.optString("genre", "").orEmpty().trim()
+            val cast = info?.optString("cast", info.optString("actors", "")).orEmpty().trim()
+            val director = info?.optString("director", "").orEmpty().trim()
             Result.success(
                 VodDetailInfo(
                     plot = plot,
@@ -743,11 +754,30 @@ object XtreamClient {
                     coverUrl = cover,
                     durationText = duration,
                     genre = genre,
+                    backdropUrl = backdrop,
+                    cast = cast,
+                    director = director,
                 )
             )
         } catch (_: Exception) {
             Result.failure(IllegalStateException("Film detayları alınamadı."))
         }
+    }
+
+    private fun extractBackdropUrl(info: JSONObject?): String {
+        if (info == null) return ""
+        val arr = info.optJSONArray("backdrop_path")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val candidate = arr.optString(i, "").trim()
+                if (candidate.startsWith("http", ignoreCase = true)) return candidate
+            }
+        }
+        val single = info.optString("backdrop_path", "").trim()
+        if (single.startsWith("http", ignoreCase = true)) return single
+        val big = info.optString("cover_big", "").trim()
+        if (big.startsWith("http", ignoreCase = true)) return big
+        return ""
     }
 
     suspend fun fetchChannelEpg(

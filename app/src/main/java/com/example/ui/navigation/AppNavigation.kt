@@ -139,6 +139,8 @@ import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.state.IptvViewModel
 import com.example.ui.theme.TiviMateDivider
+import com.example.ui.theme.TiviMateEpgBorder
+import com.example.ui.theme.TiviMateFloatingMenuBg
 import com.example.ui.theme.TiviMateFocusAccent
 import com.example.ui.theme.TiviMateHighlightBar
 import com.example.ui.theme.TiviMateHighlightContent
@@ -237,6 +239,8 @@ private fun AuthenticatedAppShell(
     val selectedDetailItem by viewModel.selectedDetailItem.collectAsStateWithLifecycle()
     val seriesDetailState by viewModel.seriesDetailState.collectAsStateWithLifecycle()
     val vodDetailInfo by viewModel.vodDetailInfo.collectAsStateWithLifecycle()
+    val browsePreviewDetail by viewModel.browsePreviewDetail.collectAsStateWithLifecycle()
+    val browseEpgMap by viewModel.browseEpgMap.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
@@ -277,7 +281,7 @@ private fun AuthenticatedAppShell(
     val rootContext = LocalContext.current
     val rootView = LocalView.current
     val playerChannel = activePlayerChannel
-    var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean) -> Unit)?>(null) }
+    var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean, Boolean) -> Unit)?>(null) }
     val isOnLiveTab = !showProfile && !showPlaylists && currentTab == AppTab.LIVE
     val isPlayerFullscreen = playerChannel != null && !isPlayerMinimized
     val isOverlayOpen = isPlayerFullscreen ||
@@ -481,18 +485,18 @@ private fun AuthenticatedAppShell(
                             )
                         }
 
-                        // Main content keeps a 100% FIXED start offset (57.dp) on TV/Tablet so
-                        // expanding/collapsing the TiviMate sidebar NEVER triggers layout thrashing,
-                        // BoxWithConstraints churn, or poster grid column flips!
+                        // Main content keeps a 100% FIXED start offset (52.dp) on TV/Tablet so
+                        // expanding/collapsing the floating TiviMate menu card NEVER causes relayouts!
+                        val embedsMiniInLiveSplit = useRail && !isCompactLandscape
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .padding(start = if (useOverlayTiviMateSidebar) 57.dp else 0.dp),
+                                .padding(start = if (useOverlayTiviMateSidebar) 52.dp else 0.dp),
                         ) {
                         val inlineMiniPlayer = dockedMiniPlayer
-                        if (isShowingInlineMiniPlayer && inlineMiniPlayer != null) {
-                            inlineMiniPlayer(isCompactLandscape)
+                        if (isShowingInlineMiniPlayer && inlineMiniPlayer != null && !embedsMiniInLiveSplit) {
+                            inlineMiniPlayer(isCompactLandscape, false)
                         }
 
                         Box(
@@ -620,6 +624,14 @@ private fun AuthenticatedAppShell(
                                     isOverlayOpen = isOverlayOpen,
                                     hasInlineMiniPlayer = isShowingInlineMiniPlayer,
                                     activePlayingChannelId = playerChannel?.id,
+                                    browseEpgMap = browseEpgMap,
+                                    onRequestEpgBatch = viewModel::requestBrowseEpgBatch,
+                                    activePlayerEpgState = activeChannelEpgState,
+                                    embeddedLiveVideoPreview = if (isShowingInlineMiniPlayer && inlineMiniPlayer != null && embedsMiniInLiveSplit) {
+                                        { inlineMiniPlayer(isCompactLandscape, true) }
+                                    } else {
+                                        null
+                                    },
                                 )
 
                                 AppTab.SERIES.name -> CatalogBrowseScreen(
@@ -651,6 +663,8 @@ private fun AuthenticatedAppShell(
                                     isOverlayOpen = isOverlayOpen,
                                     hasInlineMiniPlayer = false,
                                     activePlayingChannelId = null,
+                                    browsePreviewDetail = browsePreviewDetail,
+                                    onRequestBrowsePreview = viewModel::requestBrowsePreview,
                                 )
 
                                 AppTab.MOVIES.name -> CatalogBrowseScreen(
@@ -682,6 +696,8 @@ private fun AuthenticatedAppShell(
                                     isOverlayOpen = isOverlayOpen,
                                     hasInlineMiniPlayer = false,
                                     activePlayingChannelId = null,
+                                    browsePreviewDetail = browsePreviewDetail,
+                                    onRequestBrowsePreview = viewModel::requestBrowsePreview,
                                 )
 
                                 AppTab.FAVORITES.name -> FavoritesScreen(
@@ -937,11 +953,11 @@ private fun ExitAppConfirmDialog(
 }
 
 /**
- * Authentic TiviMate v5.x zero-relayout overlay collapsible sidebar:
- * - Floats over the left edge of the content pane (content stays at a fixed 57.dp start offset)
- *   so expanding/collapsing NEVER triggers BoxWithConstraints relayouts or poster grid column flips!
- * - Inner menu is fixed at 216.dp and clipped smoothly from 56.dp -> 216.dp while labels fade on GPU.
- * - Pressing D-pad Right uses LocalSidebarFocusBridge to jump straight onto the active category in 0ms.
+ * Authentic TiviMate v5.x zero-relayout floating navigation menu (matched directly to TV UI):
+ * - Collapsed: clean borderless 52.dp vertically-centered white icon rail (no boxes, no dividers).
+ * - Expanded: floating vertically-centered rounded slate card (#263244, 14.dp radius, soft shadow)
+ *   hovering over the category column with EkoTV brand header and bright off-white pill focus!
+ * - Main content keeps a fixed 52.dp start inset so zero relayout occurs on expand/collapse.
  */
 @Composable
 private fun TiviMateCollapsibleSidebar(
@@ -961,164 +977,172 @@ private fun TiviMateCollapsibleSidebar(
     val sidebarFocusBridge = LocalSidebarFocusBridge.current
     val expandProgress by animateFloatAsState(
         targetValue = if (sidebarHasFocus) 1f else 0f,
-        animationSpec = tween(durationMillis = 125, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "tivimate_sidebar_expand",
     )
-    val collapsedWidth = 56.dp
-    val expandedWidth = 216.dp
+    val collapsedWidth = 52.dp
+    val expandedWidth = 224.dp
     val currentWidth = collapsedWidth + (expandedWidth - collapsedWidth) * expandProgress
+    val startInset = (14f * expandProgress).dp
     val labelAlpha = ((expandProgress - 0.14f) / 0.86f).coerceIn(0f, 1f)
+    val cardShape = RoundedCornerShape((14f * expandProgress).dp)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Subtle GPU-composited scrim over the catalog edge when sidebar expands (never intercepts focus)
+        // Subtle GPU scrim behind the floating menu card when expanded
         if (expandProgress > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = collapsedWidth)
-                    .graphicsLayer { alpha = expandProgress * 0.42f }
+                    .graphicsLayer { alpha = expandProgress * 0.34f }
                     .background(Color.Black),
             )
         }
 
-        Row(
+        // Fixed slim dark slate lane on the far left for the collapsed icon strip
+        Box(
             modifier = Modifier
-                .width(currentWidth + 1.dp)
+                .width(collapsedWidth)
                 .fillMaxHeight()
-                .shadow(elevation = if (expandProgress > 0.02f) (18f * expandProgress).dp else 0.dp)
+                .background(TiviMateSidebarBg),
+        )
+
+        // Vertically centered floating card (when expanded) / borderless icon strip (when collapsed)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = startInset, top = 16.dp, bottom = 16.dp)
+                .width(currentWidth)
+                .shadow(
+                    elevation = if (expandProgress > 0.04f) (22f * expandProgress).dp else 0.dp,
+                    shape = cardShape,
+                    clip = false,
+                )
+                .clip(cardShape)
+                .background(
+                    if (expandProgress > 0.02f) {
+                        TiviMateFloatingMenuBg.copy(alpha = expandProgress * 0.97f)
+                    } else {
+                        Color.Transparent
+                    }
+                )
                 .onFocusChanged { state ->
                     val next = state.hasFocus || state.isFocused
                     if (sidebarHasFocus != next) sidebarHasFocus = next
                 },
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Box(
+            // Fixed 224.dp inner column so icons never wobble horizontally during expand/collapse
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(TiviMateSidebarBg)
-                    .clipToBounds(),
-                contentAlignment = Alignment.TopStart,
+                    .width(expandedWidth)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = if (expandProgress > 0.05f) 14.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                // Fixed 216.dp inner column so icons & brand logo NEVER shift horizontally mid-animation
-                Column(
-                    modifier = Modifier
-                        .width(expandedWidth)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    // Compact 3D brand emblem aligned cleanly with the 56.dp collapsed icon lane
+                // Brand header appears inside the expanded floating card (like "tivimate Premium")
+                if (expandProgress > 0.08f) {
                     val sidebarLogoPreview = if (LocalInspectionMode.current) {
                         painterResource(R.drawable.ic_ekotv_3d_tivimate_1798819592521)
                     } else null
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 13.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                            .padding(start = 16.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
+                            .graphicsLayer { alpha = labelAlpha },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF0E1821),
-                            border = BorderStroke(0.75.dp, Color(0xFF28425E)),
-                        ) {
-                            AsyncImage(
-                                model = R.drawable.ic_ekotv_3d_tivimate_1798819592521,
-                                contentDescription = stringResource(R.string.cd_app_logo),
-                                placeholder = sidebarLogoPreview,
-                                error = sidebarLogoPreview,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
+                        AsyncImage(
+                            model = R.drawable.ic_ekotv_3d_tivimate_1798819592521,
+                            contentDescription = stringResource(R.string.cd_app_logo),
+                            placeholder = sidebarLogoPreview,
+                            error = sidebarLogoPreview,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                        )
+                        Spacer(Modifier.width(9.dp))
                         Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.2.sp,
+                            text = "Eko",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.4).sp,
                             ),
-                            color = Color(0xFFEAF2FA),
+                            color = TiviMateFocusAccent,
                             maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                        )
+                        Text(
+                            text = "TV",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.3).sp,
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Pro",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = Color(0xFFB8C7D9),
+                            maxLines = 1,
                         )
                     }
-                    HorizontalDivider(
-                        color = TiviMateDivider.copy(alpha = 0.65f),
-                        thickness = 1.dp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
+                }
 
-                    AppTab.entries.forEach { tab ->
-                        val selected = !showProfile && !showPlaylists && currentTab == tab
-                        TiviMateSidebarRow(
-                            icon = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            label = stringResource(tab.labelRes),
-                            selected = selected,
-                            labelAlpha = labelAlpha,
-                            focusRequester = railFocusRequesters.getValue(tab),
-                            canFocus = !isOverlayOpen,
-                            onMoveRight = {
-                                sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
-                            },
-                            onClick = { onSelectTab(tab) },
-                            modifier = Modifier.testTag("rail_${tab.route}"),
-                        )
-                    }
-
-                    Spacer(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 16.dp),
-                    )
-
-                    HorizontalDivider(
-                        color = TiviMateDivider.copy(alpha = 0.75f),
-                        thickness = 1.dp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-
+                AppTab.entries.forEach { tab ->
+                    val selected = !showProfile && !showPlaylists && currentTab == tab
                     TiviMateSidebarRow(
-                        icon = if (showPlaylists) Icons.Rounded.PlaylistPlay else Icons.Outlined.PlaylistPlay,
-                        label = stringResource(R.string.nav_playlists),
-                        selected = showPlaylists,
+                        icon = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        label = stringResource(tab.labelRes),
+                        selected = selected,
                         labelAlpha = labelAlpha,
-                        focusRequester = playlistsFocusRequester,
+                        isExpanded = expandProgress > 0.1f,
+                        focusRequester = railFocusRequesters.getValue(tab),
                         canFocus = !isOverlayOpen,
                         onMoveRight = {
                             sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
                         },
-                        onClick = onOpenPlaylists,
-                        modifier = Modifier.testTag("rail_playlists"),
-                    )
-
-                    TiviMateSidebarRow(
-                        icon = if (showProfile) Icons.Rounded.Settings else Icons.Outlined.Settings,
-                        label = stringResource(R.string.profile_title),
-                        selected = showProfile,
-                        labelAlpha = labelAlpha,
-                        focusRequester = settingsFocusRequester,
-                        canFocus = !isOverlayOpen,
-                        onMoveRight = {
-                            sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
-                        },
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("rail_settings"),
+                        onClick = { onSelectTab(tab) },
+                        modifier = Modifier.testTag("rail_${tab.route}"),
                     )
                 }
-            }
 
-            VerticalDivider(
-                color = TiviMateDivider,
-                thickness = 1.dp,
-                modifier = Modifier.fillMaxHeight(),
-            )
+                TiviMateSidebarRow(
+                    icon = if (showPlaylists) Icons.Rounded.PlaylistPlay else Icons.Outlined.PlaylistPlay,
+                    label = stringResource(R.string.nav_playlists),
+                    selected = showPlaylists,
+                    labelAlpha = labelAlpha,
+                    isExpanded = expandProgress > 0.1f,
+                    focusRequester = playlistsFocusRequester,
+                    canFocus = !isOverlayOpen,
+                    onMoveRight = {
+                        sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
+                    },
+                    onClick = onOpenPlaylists,
+                    modifier = Modifier.testTag("rail_playlists"),
+                )
+
+                TiviMateSidebarRow(
+                    icon = if (showProfile) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                    label = stringResource(R.string.profile_title),
+                    selected = showProfile,
+                    labelAlpha = labelAlpha,
+                    isExpanded = expandProgress > 0.1f,
+                    focusRequester = settingsFocusRequester,
+                    canFocus = !isOverlayOpen,
+                    onMoveRight = {
+                        sidebarFocusBridge?.requestPrimaryContentFocus?.invoke() == true
+                    },
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("rail_settings"),
+                )
+            }
         }
     }
 }
@@ -1129,6 +1153,7 @@ private fun TiviMateSidebarRow(
     label: String,
     selected: Boolean,
     labelAlpha: Float,
+    isExpanded: Boolean,
     focusRequester: FocusRequester,
     canFocus: Boolean,
     onMoveRight: () -> Boolean,
@@ -1139,15 +1164,15 @@ private fun TiviMateSidebarRow(
     val bgColor = if (isFocused) TiviMateHighlightBar else Color.Transparent
     val contentColor = when {
         isFocused -> TiviMateHighlightContent
-        selected -> Color(0xFF63B8FF)
-        else -> Color(0xFF8CA0B6)
+        selected -> if (isExpanded) Color.White else TiviMateFocusAccent
+        else -> Color(0xFFD6E0EC)
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .height(48.dp)
+            .padding(horizontal = if (isExpanded) 10.dp else 4.dp)
+            .height(44.dp)
             .focusRequester(focusRequester)
             .focusProperties { this.canFocus = canFocus }
             .onFocusChanged { state ->
@@ -1163,7 +1188,7 @@ private fun TiviMateSidebarRow(
                     false
                 }
             }
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1172,16 +1197,9 @@ private fun TiviMateSidebarRow(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Fixed-height accent bar (color toggles transparently -> zero layout pass on focus)
         Box(
             modifier = Modifier
-                .width(3.dp)
-                .height(24.dp)
-                .background(if (selected && !isFocused) TiviMateFocusAccent else Color.Transparent),
-        )
-        Box(
-            modifier = Modifier
-                .width(45.dp)
+                .width(44.dp)
                 .fillMaxHeight(),
             contentAlignment = Alignment.Center,
         ) {
@@ -1189,15 +1207,15 @@ private fun TiviMateSidebarRow(
                 imageVector = icon,
                 contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(21.dp),
             )
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 14.5.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 15.sp,
+                fontWeight = if (isFocused || selected) FontWeight.SemiBold else FontWeight.Normal,
             ),
             color = contentColor,
             maxLines = 1,

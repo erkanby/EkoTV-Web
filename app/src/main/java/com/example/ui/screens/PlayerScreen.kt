@@ -179,7 +179,7 @@ fun PlayerScreen(
     liveCategories: List<PlayerLiveCategory> = emptyList(),
     onLoadCategoryChannels: (String) -> List<ChannelItem> = { emptyList() },
     onSelectChannel: (ChannelItem) -> Unit = {},
-    onDockedMiniPlayerChanged: ((@Composable (isCompactLandscape: Boolean) -> Unit)?) -> Unit = {},
+    onDockedMiniPlayerChanged: ((@Composable (isCompactLandscape: Boolean, videoOnly: Boolean) -> Unit)?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -1364,7 +1364,7 @@ fun PlayerScreen(
 
     LaunchedEffect(isMinimized, isLiveChannel, exoPlayer) {
         if (isMinimized && isLiveChannel) {
-            latestOnDockedChanged { compactLandscape ->
+            latestOnDockedChanged { compactLandscape, videoOnly ->
                 DockedInlineMiniPlayer(
                     exoPlayer = exoPlayer,
                     channel = currentChannel,
@@ -1374,6 +1374,7 @@ fun PlayerScreen(
                     hasError = errorText != null,
                     isCompactLandscape = compactLandscape,
                     onExpand = latestOnExpand,
+                    videoOnly = videoOnly,
                 )
             }
         } else {
