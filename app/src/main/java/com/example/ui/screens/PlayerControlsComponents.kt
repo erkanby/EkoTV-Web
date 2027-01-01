@@ -1985,19 +1985,24 @@ internal fun PlayerErrorCard(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = onBack,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                 ) {
                     Text(stringResource(R.string.player_back), color = Color.White)
                 }
                 Button(
                     onClick = onRetry,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
+                        containerColor = Color(0xFFEAF1F9),
+                        contentColor = Color(0xFF0E1621),
                     ),
                 ) {
-                    Text(stringResource(R.string.player_retry))
+                    Text(
+                        text = stringResource(R.string.player_retry),
+                        color = Color(0xFF0E1621),
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }

@@ -403,7 +403,18 @@ fun PlayerScreen(
         }
     }
 
-    val trackSelector = remember(context, audioManager) {
+    // Keep one persistent ExoPlayer for Live TV channel zapping & docked mini-player continuity,
+    // but allocate a pristine ExoPlayer + DefaultTrackSelector + hardware MediaCodec + AudioSink
+    // for each VOD/episode URL so switching episodes never inherits stale decoder DPB frames or
+    // touches a released TrackSelector (which triggers ERROR_CODE_FAILED_RUNTIME_CHECK).
+    val decoderSessionKey = if (isLiveChannel && activeCatchUp == null) {
+        "live_session"
+    } else {
+        "vod_session::$activePlaybackUrl"
+    }
+    var hasPreparedPriorVodSession by remember { mutableStateOf(false) }
+
+    val trackSelector = remember(context, audioManager, decoderSessionKey) {
         val wirelessAudio = isWirelessAudioOutputActive(audioManager)
         DefaultTrackSelector(context).apply {
             setParameters(
@@ -431,16 +442,6 @@ fun PlayerScreen(
     val bandwidthMeter = remember(context) {
         DefaultBandwidthMeter.Builder(context).build()
     }
-
-    // Keep one persistent ExoPlayer for Live TV channel zapping & docked mini-player continuity,
-    // but allocate a pristine ExoPlayer + hardware MediaCodec + AudioSink for each VOD/episode URL
-    // so switching to the next episode never inherits stale decoder DPB frames or audio-clock jitter.
-    val decoderSessionKey = if (isLiveChannel && activeCatchUp == null) {
-        "live_session"
-    } else {
-        "vod_session::$activePlaybackUrl"
-    }
-    var hasPreparedPriorVodSession by remember { mutableStateOf(false) }
 
     val exoPlayer = remember(context, trackSelector, bandwidthMeter, isTv, decoderSessionKey) {
         // Safe passthrough for 1ch/2ch/non-PCM16, constant-power downmix for 3..8ch (5.1/7.1) -> 2ch stereo PCM.
@@ -1452,10 +1453,10 @@ fun PlayerScreen(
                 })
                     .background(Color.Black)
                     .focusRequester(playerFocusRequester)
-                    .focusable(enabled = !showControls && !showEpgDrawer && !showChannelDrawer && !showTrackDialog && !showTimeJumpDialog)
+                    .focusable(enabled = !showControls && errorText == null && !showEpgDrawer && !showChannelDrawer && !showTrackDialog && !showTimeJumpDialog)
                     .onPreviewKeyEvent { composeKeyEvent ->
-                        // Never steal D-pad/key events when drawers or dialogs are open
-                        if (showTrackDialog || showTimeJumpDialog || showEpgDrawer || showChannelDrawer) {
+                        // Never steal D-pad/key events when drawers, dialogs, or error card are open
+                        if (errorText != null || showTrackDialog || showTimeJumpDialog || showEpgDrawer || showChannelDrawer) {
                             return@onPreviewKeyEvent false
                         }
                         if (composeKeyEvent.type != KeyEventType.KeyDown) {
