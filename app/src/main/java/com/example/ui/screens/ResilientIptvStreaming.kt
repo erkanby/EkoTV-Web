@@ -49,6 +49,15 @@ internal object IptvStreamHttpClient {
             .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
             .build()
     }
+
+    /**
+     * Cancels any lingering stream downloads and closes pooled idle TCP sockets so the IPTV server
+     * never throttles or contends with the next episode's connection during episode switches.
+     */
+    fun cancelAllAndEvictPool() {
+        runCatching { client.dispatcher.cancelAll() }
+        runCatching { client.connectionPool.evictAll() }
+    }
 }
 
 /**

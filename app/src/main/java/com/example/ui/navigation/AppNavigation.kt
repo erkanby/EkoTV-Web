@@ -1,6 +1,10 @@
 package com.example.ui.navigation
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -8,7 +12,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,6 +60,7 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -237,6 +245,7 @@ private fun AuthenticatedAppShell(
     val preferences by viewModel.preferencesState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val activePlayerChannel by viewModel.activePlayerChannel.collectAsStateWithLifecycle()
+    val switchingEpisodeTitle by viewModel.switchingEpisodeTitle.collectAsStateWithLifecycle()
     val isPlayerMinimized by viewModel.isPlayerMinimized.collectAsStateWithLifecycle()
     val activeChannelEpgState by viewModel.activeChannelEpgState.collectAsStateWithLifecycle()
     val activeCatchUp by viewModel.activeCatchUp.collectAsStateWithLifecycle()
@@ -291,7 +300,7 @@ private fun AuthenticatedAppShell(
     val playerChannel = activePlayerChannel
     var dockedMiniPlayer by remember { mutableStateOf<(@Composable (Boolean, Boolean) -> Unit)?>(null) }
     val isOnLiveTab = !showProfile && !showPlaylists && currentTab == AppTab.LIVE
-    val isPlayerFullscreen = playerChannel != null && !isPlayerMinimized
+    val isPlayerFullscreen = (playerChannel != null && !isPlayerMinimized) || switchingEpisodeTitle != null
     val isOverlayOpen = isPlayerFullscreen ||
         selectedDetailItem != null ||
         showExitConfirmDialog ||
@@ -800,7 +809,66 @@ private fun AuthenticatedAppShell(
                 onLoadCategoryChannels = viewModel::getLiveChannelsForCategory,
                 onSelectChannel = viewModel::selectChannelFromPlayer,
                 onDockedMiniPlayerChanged = { dockedMiniPlayer = it },
+                isWindowHandoverInProgress = { viewModel.switchingEpisodeTitle.value != null },
             )
+        } else if (switchingEpisodeTitle != null) {
+            val transitionTitle = switchingEpisodeTitle.orEmpty()
+            val transitionFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { transitionFocusRequester.requestFocus() }
+            }
+            BackHandler {
+                viewModel.closePlayer()
+                var ctx = rootContext
+                var hostActivity: Activity? = null
+                while (ctx is ContextWrapper) {
+                    if (ctx is Activity) {
+                        hostActivity = ctx
+                        break
+                    }
+                    ctx = ctx.baseContext
+                }
+                hostActivity?.window?.let { win ->
+                    win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    val attrs = win.attributes
+                    attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    win.attributes = attrs
+                    WindowCompat.getInsetsController(win, win.decorView).show(WindowInsetsCompat.Type.systemBars())
+                }
+                hostActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .focusRequester(transitionFocusRequester)
+                    .focusable()
+                    .testTag("episode_switch_transition_overlay"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = TiviMateFocusAccent,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(38.dp),
+                    )
+                    if (transitionTitle.isNotBlank()) {
+                        Text(
+                            text = transitionTitle,
+                            color = Color.White.copy(alpha = 0.9f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
         }
     }
 

@@ -20,6 +20,7 @@ import com.example.data.VodDetailInfo
 import com.example.data.XtreamCatalog
 import com.example.data.XtreamCategory
 import com.example.data.isVodWatched
+import com.example.ui.screens.IptvStreamHttpClient
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PlaylistCategoryJump(
     val playlistId: String,
@@ -352,6 +354,10 @@ class IptvViewModel(
 
     private val _episodeQueue = MutableStateFlow<List<ChannelItem>>(emptyList())
     private val episodeTitleRegex = Regex("""^(.*?)\s*•\s*S(\d+)B(\d+)$""", RegexOption.IGNORE_CASE)
+
+    private val _switchingEpisodeTitle = MutableStateFlow<String?>(null)
+    val switchingEpisodeTitle: StateFlow<String?> = _switchingEpisodeTitle.asStateFlow()
+    private var episodeSwitchJob: Job? = null
 
     val activeCategoryChannels: StateFlow<List<ChannelItem>> = combine(
         _activePlayerChannel,
@@ -1077,6 +1083,9 @@ class IptvViewModel(
         keepEpisodeQueue: Boolean = false,
     ) {
         closeMediaDetail()
+        episodeSwitchJob?.cancel()
+        episodeSwitchJob = null
+        _switchingEpisodeTitle.value = null
         val currentlyActive = _activePlayerChannel.value
         if (!forceFromStart &&
             currentlyActive != null &&
@@ -1166,8 +1175,30 @@ class IptvViewModel(
         )
     }
 
+    private fun switchToEpisodeCleanly(targetEpisode: ChannelItem) {
+        episodeSwitchJob?.cancel()
+        val hydrated = hydrateQueuedEpisode(targetEpisode)
+        _switchingEpisodeTitle.value = hydrated.title
+        _activeCatchUp.value = null
+        // Completely unmount the previous PlayerScreen so its SurfaceView, hardware MediaCodec,
+        // AudioSink, and TV buffer finish releasing BEFORE the new episode allocates its own.
+        _activePlayerChannel.value = null
+        episodeSwitchJob = viewModelScope.launch {
+            delay(120L)
+            withContext(Dispatchers.IO) {
+                IptvStreamHttpClient.cancelAllAndEvictPool()
+            }
+            delay(240L)
+            _activePlayerChannel.value = hydrated
+            _switchingEpisodeTitle.value = null
+        }
+    }
+
     fun closePlayer() {
         epgFetchJob?.cancel()
+        episodeSwitchJob?.cancel()
+        episodeSwitchJob = null
+        _switchingEpisodeTitle.value = null
         _isPlayerMinimized.value = false
         _activePlayerChannel.value = null
         _activeCatchUp.value = null
@@ -1207,7 +1238,7 @@ class IptvViewModel(
         if (queue.isEmpty()) return
         val idx = queue.indexOfFirst { it.id == current.id || it.streamUrl == current.streamUrl }
         if (idx in 0 until queue.lastIndex) {
-            _activePlayerChannel.value = hydrateQueuedEpisode(queue[idx + 1])
+            switchToEpisodeCleanly(queue[idx + 1])
         }
     }
 
@@ -1219,7 +1250,7 @@ class IptvViewModel(
             if (epIdx != -1) {
                 val targetIdx = epIdx + step
                 if (targetIdx in queue.indices) {
-                    _activePlayerChannel.value = hydrateQueuedEpisode(queue[targetIdx])
+                    switchToEpisodeCleanly(queue[targetIdx])
                 }
                 return
             }
@@ -1256,6 +1287,10 @@ class IptvViewModel(
         val idx = list.indexOfFirst { it.id == current.id || it.streamUrl == current.streamUrl }
         val nextIdx = if (idx == -1) 0 else (idx + step + list.size) % list.size
         val nextChannel = enrichChannelFromCatalog(list[nextIdx])
+        if (nextChannel.parsedType == StreamContentType.VOD) {
+            switchToEpisodeCleanly(nextChannel)
+            return
+        }
         _activeCatchUp.value = null
         _activePlayerChannel.value = nextChannel
         loadEpgForChannel(nextChannel, forceRefresh = false)
@@ -1269,11 +1304,14 @@ class IptvViewModel(
         val queue = _episodeQueue.value
         val inQueue = queue.any { it.id == channel.id || it.streamUrl == channel.streamUrl }
         if (inQueue) {
-            _activeCatchUp.value = null
-            _activePlayerChannel.value = channel.copy(positionMs = 0L, durationMs = 0L)
+            switchToEpisodeCleanly(channel)
             return
         }
         val enriched = enrichChannelFromCatalog(channel)
+        if (enriched.parsedType == StreamContentType.VOD) {
+            switchToEpisodeCleanly(enriched)
+            return
+        }
         _activeCatchUp.value = null
         _activePlayerChannel.value = enriched
         loadEpgForChannel(enriched, forceRefresh = false)

@@ -183,6 +183,7 @@ fun PlayerScreen(
     onLoadCategoryChannels: (String) -> List<ChannelItem> = { emptyList() },
     onSelectChannel: (ChannelItem) -> Unit = {},
     onDockedMiniPlayerChanged: ((@Composable (isCompactLandscape: Boolean, videoOnly: Boolean) -> Unit)?) -> Unit = {},
+    isWindowHandoverInProgress: () -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -416,7 +417,6 @@ fun PlayerScreen(
     } else {
         "vod_session::$activePlaybackUrl"
     }
-    var hasPreparedPriorVodSession by remember { mutableStateOf(false) }
 
     val trackSelector = remember(context, audioManager, decoderSessionKey) {
         val wirelessAudio = isWirelessAudioOutputActive(audioManager)
@@ -483,8 +483,8 @@ fun PlayerScreen(
                 .setBufferDurationsMs(
                     240_000,
                     300_000,
-                    2_000,
-                    4_000,
+                    2_500,
+                    4_500,
                 )
                 .setTargetBufferBytes(targetBufferBytes)
                 .setBackBuffer(30_000, true)
@@ -531,6 +531,7 @@ fun PlayerScreen(
             .setBandwidthMeter(bandwidthMeter)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, true)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .setHandleAudioBecomingNoisy(!isTv)
             .build()
             .apply {
@@ -907,14 +908,6 @@ fun PlayerScreen(
         }
         if (channel.durationMs > 0L && isSeekable) {
             durationMs = channel.durationMs
-        }
-        // When switching between episodes/VOD items, give Android TV's hardware decoder pool a brief
-        // window to finish releasing the previous MediaCodec slot before preparing the new episode.
-        if (isSeekable) {
-            if (hasPreparedPriorVodSession) {
-                delay(70L)
-            }
-            hasPreparedPriorVodSession = true
         }
         openFreshStream(activePlaybackUrl, vodResumeMs = initialResumeMs)
     }
@@ -1293,18 +1286,21 @@ fun PlayerScreen(
     }
 
     // Restore window flags, brightness, system bars & orientation only when PlayerScreen actually closes
+    val latestWindowHandover by rememberUpdatedState(isWindowHandoverInProgress)
     DisposableEffect(activity) {
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window?.let {
-                val attrs = it.attributes
-                attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                it.attributes = attrs
-                WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars())
+            if (!latestWindowHandover()) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                window?.let {
+                    val attrs = it.attributes
+                    attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    it.attributes = attrs
+                    WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars())
+                }
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -1653,6 +1649,7 @@ fun PlayerScreen(
                                     player = exoPlayer
                                     useController = false
                                     keepScreenOn = true
+                                    setKeepContentOnPlayerReset(false)
                                     isClickable = false
                                     isFocusable = false
                                     layoutParams = FrameLayout.LayoutParams(
